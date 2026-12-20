@@ -88,9 +88,10 @@ function CharacterEditor({ c, all, book, onBack, onSelect }: { c: Character; all
         {COLORS.map((col) => <button key={col} className={'swatch' + (d.color === col ? ' on' : '')} style={{ background: col }} onClick={() => set({ color: col })} aria-label={`Color ${col}`} />)}
       </div>
 
-      <Field label="Alternative names" hint="Nicknames, titles or spellings. Each is detected in the story. Press Enter or comma to add.">
-        <div dir={book.dir}><TagInput value={d.aliases} onChange={(aliases) => set({ aliases })} placeholder="Add a name…" /></div>
-      </Field>
+      <div className="field"><span className="field-label">Alternative names</span>
+        <TagInput dir={book.dir} value={d.aliases} onChange={(aliases) => set({ aliases })} placeholder="Add a name…" />
+        <span className="field-hint">Nicknames, titles or spellings. Each is detected in the story. Press Enter, comma or + to add; the cursor stays in the box.</span>
+      </div>
 
       <label className="switch-row">
         <input type="checkbox" checked={d.linksEnabled} onChange={(e) => set({ linksEnabled: e.target.checked })} />
@@ -98,7 +99,7 @@ function CharacterEditor({ c, all, book, onBack, onSelect }: { c: Character; all
       </label>
 
       <Field label="Role in story"><input dir="auto" value={d.role} placeholder="Protagonist, mentor, antagonist…" onChange={(e) => set({ role: e.target.value })} /></Field>
-      <Field label="Characteristic traits"><TagInput value={d.traits} onChange={(traits) => set({ traits })} placeholder="Angry, passionate, loving…" /></Field>
+      <div className="field"><span className="field-label">Characteristic traits</span><TagInput value={d.traits} onChange={(traits) => set({ traits })} placeholder="Angry, passionate, loving…" /></div>
       <Field label="Visual traits"><textarea dir="auto" rows={3} value={d.visual} onChange={(e) => set({ visual: e.target.value })} /></Field>
       <Field label="Description / bio"><textarea dir="auto" rows={6} value={d.bio} onChange={(e) => set({ bio: e.target.value })} /></Field>
 

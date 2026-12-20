@@ -1,33 +1,78 @@
-import { useState } from 'react';
-import { db, deleteBook, LANGUAGES, RTL_LANGS, type Book, type Level, type Role } from './db';
+import { useEffect, useState } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { db, DEFAULT_CATEGORY, LANGUAGES, RTL_LANGS, type Book, type Level, type Role } from './db';
 import { Field, Modal } from './ui';
+import { useCategories } from './ImportDialog';
+
+export function CategoryInput({ value, onChange, options }: { value: string; onChange: (v: string) => void; options: string[] }) {
+  return (
+    <>
+      <input dir="auto" list="sb-categories" value={value} placeholder={DEFAULT_CATEGORY} onChange={(e) => onChange(e.target.value)} />
+      <datalist id="sb-categories">{options.map((c) => <option key={c} value={c} />)}</datalist>
+    </>
+  );
+}
+
+/** Resizes an image file to fit maxW×maxH and returns a JPEG data URL (keeps storage and sync small). */
+export async function resizeImage(file: File, maxW = 600, maxH = 900, quality = 0.82): Promise<string> {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('This image could not be read.')); i.src = url; });
+    const k = Math.min(1, maxW / img.naturalWidth, maxH / img.naturalHeight);
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(img.naturalWidth * k));
+    c.height = Math.max(1, Math.round(img.naturalHeight * k));
+    const g = c.getContext('2d')!;
+    g.fillStyle = '#fff';
+    g.fillRect(0, 0, c.width, c.height);
+    g.drawImage(img, 0, 0, c.width, c.height);
+    return c.toDataURL('image/jpeg', quality);
+  } finally { URL.revokeObjectURL(url); }
+}
 
 const SIZES: Record<Level, string> = { 1: '32px', 2: '26px', 3: '21px', 4: '18px', 5: '15px', 6: '13px' };
 
-export function SettingsModal({ book, onClose, onDeleted }: { book: Book; onClose: () => void; onDeleted: () => void }) {
+export function SettingsModal({ book, onClose, onDelete }: { book: Book; onClose: () => void; onDelete: () => void }) {
   const [d, setD] = useState<Book>(() => structuredClone(book));
+  const categories = useCategories();
+  const savedCover = useLiveQuery(() => db.covers.get(book.id), [book.id]);
+  const [cover, setCover] = useState<string | null | undefined>(undefined); // undefined = unchanged
+  const [coverErr, setCoverErr] = useState('');
+  useEffect(() => setCoverErr(''), [cover]);
+  const shownCover = cover === undefined ? savedCover?.data : cover;
   const set = (p: Partial<Book>) => setD((x) => ({ ...x, ...p }));
   const knownLang = LANGUAGES.some((l) => l.code === d.language);
 
   const save = async () => {
     const months = d.calendar.months.filter((m) => m.name.trim()).map((m) => ({ name: m.name.trim(), days: Math.max(1, Math.round(m.days) || 1) }));
     if (d.calendar.type === 'custom' && !months.length) return alert('A custom calendar needs at least one month.');
-    await db.books.put({ ...d, title: d.title.trim() || 'Untitled', calendar: { ...d.calendar, months }, updatedAt: Date.now() });
+    await db.books.put({ ...d, title: d.title.trim() || 'Untitled', category: d.category.trim() || DEFAULT_CATEGORY, calendar: { ...d.calendar, months }, updatedAt: Date.now() });
+    if (cover === null) await db.covers.delete(book.id);
+    else if (cover) await db.covers.put({ bookId: book.id, data: cover, updatedAt: Date.now() });
     onClose();
-  };
-  const del = async () => {
-    if (prompt(`Type the storybook title to delete it permanently:\n${book.title}`) !== book.title) return;
-    await deleteBook(book.id);
-    onDeleted();
   };
   const months = d.calendar.months;
   const setMonths = (m: typeof months) => set({ calendar: { ...d.calendar, months: m } });
 
   return (
     <Modal title="Storybook settings" onClose={onClose} wide
-      footer={<><button className="btn ghost danger" onClick={del}>Delete storybook</button><span className="grow" />
+      footer={<><button className="btn ghost danger" onClick={onDelete}>Delete storybook…</button><span className="grow" />
         <button className="btn ghost" onClick={onClose}>Cancel</button><button className="btn primary" onClick={save}>Save</button></>}>
-      <Field label="Title"><input dir="auto" value={d.title} onChange={(e) => set({ title: e.target.value })} /></Field>
+      <div className="settings-top">
+        <div className="cover-edit">
+          {shownCover ? <img src={shownCover} alt="Cover" /> : <div className="cover-empty">No cover</div>}
+          <label className="btn ghost sm file-btn">{shownCover ? 'Change' : 'Add cover'}
+            <input type="file" accept="image/*" onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; try { setCover(await resizeImage(f)); } catch (x) { setCoverErr((x as Error).message); } }} />
+          </label>
+          {shownCover && <button className="btn ghost sm danger" onClick={() => setCover(null)}>Remove</button>}
+          {coverErr && <span className="danger small">{coverErr}</span>}
+        </div>
+        <div className="settings-fields">
+          <Field label="Title"><input dir="auto" value={d.title} onChange={(e) => set({ title: e.target.value })} /></Field>
+          <Field label="Category" hint="Groups storybooks in the library."><CategoryInput value={d.category} onChange={(category) => set({ category })} options={categories} /></Field>
+          <div className="field"><span className="field-label">Created</span><span className="readonly">{new Date(book.createdAt).toLocaleString(undefined, { dateStyle: 'full', timeStyle: 'short' })}</span></div>
+        </div>
+      </div>
       <div className="grid2">
         <Field label="Story language" hint="Sets writing direction, spellcheck and name detection rules.">
           <select value={knownLang ? d.language : '__other'} onChange={(e) => {

@@ -16,6 +16,7 @@ export interface CalendarDef {
 export interface Book {
   id: string;
   title: string;
+  category: string;        // 'Uncategorized' by default
   language: string;        // BCP-47 code: 'ar', 'en', ...
   dir: 'rtl' | 'ltr';
   bodyLevel: Level;        // body text uses this heading size and is never structural
@@ -58,6 +59,36 @@ export interface TimelineEvent {
   updatedAt: number;
 }
 
+export interface Cover { bookId: string; data: string; updatedAt: number } // data = JPEG data URL
+
+/** A stored top-level block (paragraph, heading, list…) of a story version, shared by every snapshot that contains it. */
+export interface Block { id: string; bookId: string; json: unknown; text: string }
+
+export type SnapKind = 'baseline' | 'session' | 'restore' | 'import';
+export interface Snapshot {
+  id: string;
+  bookId: string;
+  at: number;
+  day: string;          // local YYYY-MM-DD
+  hashes: string[];     // ordered block hashes = the full story at that moment
+  words: number;
+}
+export interface LogEntry {
+  id: string;
+  bookId: string;
+  at: number;
+  day: string;
+  kind: SnapKind;
+  added: number;
+  removed: number;
+  words: number;        // total words after the change
+  sections: string[];   // labels of changed parts/chapters
+  note: string;
+  sessions: number;     // >1 when older entries were collapsed into one per day
+  collapsed: boolean;
+  snapshotId: string | null;
+}
+
 export interface InfoCard {
   id: string;
   bookId: string;
@@ -74,6 +105,10 @@ class StoryDB extends Dexie {
   characters!: Table<Character, string>;
   events!: Table<TimelineEvent, string>;
   infoCards!: Table<InfoCard, string>;
+  covers!: Table<Cover, string>;
+  blocks!: Table<Block, string>;
+  snapshots!: Table<Snapshot, string>;
+  log!: Table<LogEntry, string>;
   constructor() {
     super('storybook-db');
     this.version(1).stores({
@@ -83,10 +118,24 @@ class StoryDB extends Dexie {
       events: 'id, bookId',
       infoCards: 'id, bookId, parentId',
     });
+    this.version(2)
+      .stores({
+        covers: 'bookId',
+        blocks: 'id, bookId',
+        snapshots: 'id, bookId, [bookId+at]',
+        log: 'id, bookId, [bookId+at]',
+      })
+      .upgrade((tx) =>
+        tx.table('books').toCollection().modify((b: Book) => {
+          if (!b.category) b.category = DEFAULT_CATEGORY;
+        }),
+      );
   }
 }
 
 export const db = new StoryDB();
+
+export const DEFAULT_CATEGORY = 'Uncategorized';
 
 export const uid = () =>
   (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now().toString(36))
@@ -117,12 +166,13 @@ export const LANGUAGES: { code: string; name: string }[] = [
 export const defaultCustomMonths = (): CustomMonth[] =>
   Array.from({ length: 12 }, (_, i) => ({ name: `Month ${i + 1}`, days: 30 }));
 
-export async function createBook(title: string, language: string, calendarType: 'gregorian' | 'custom') {
+export async function createBook(title: string, language: string, calendarType: 'gregorian' | 'custom', category = DEFAULT_CATEGORY, content: unknown = null) {
   const id = uid();
   const now = Date.now();
   const book: Book = {
     id,
     title: title.trim() || 'Untitled',
+    category: category.trim() || DEFAULT_CATEGORY,
     language,
     dir: RTL_LANGS.includes(language) ? 'rtl' : 'ltr',
     bodyLevel: 4,
@@ -135,21 +185,111 @@ export async function createBook(title: string, language: string, calendarType: 
   };
   await db.transaction('rw', db.books, db.docs, async () => {
     await db.books.add(book);
-    await db.docs.add({ id: storyDocId(id), bookId: id, content: null, updatedAt: now });
+    await db.docs.add({ id: storyDocId(id), bookId: id, content, updatedAt: now });
     await db.docs.add({ id: directionDocId(id), bookId: id, content: null, updatedAt: now });
   });
   return id;
 }
 
 export async function deleteBook(bookId: string) {
-  await db.transaction('rw', [db.books, db.docs, db.characters, db.events, db.infoCards], async () => {
+  await db.transaction('rw', [db.books, db.docs, db.characters, db.events, db.infoCards, db.covers, db.blocks, db.snapshots, db.log], async () => {
     await db.books.delete(bookId);
-    await db.docs.where('bookId').equals(bookId).delete();
-    await db.characters.where('bookId').equals(bookId).delete();
-    await db.events.where('bookId').equals(bookId).delete();
-    await db.infoCards.where('bookId').equals(bookId).delete();
+    await db.covers.delete(bookId);
+    for (const t of [db.docs, db.characters, db.events, db.infoCards, db.blocks, db.snapshots, db.log] as Table<{ bookId: string }, string>[]) {
+      await t.where('bookId').equals(bookId).delete();
+    }
   });
 }
+
+/* ---------- Full backup / clone ---------- */
+export const BACKUP_FORMAT = 'storybook-backup-v1';
+export interface BackupData {
+  format: typeof BACKUP_FORMAT;
+  exportedAt: string;
+  book: Book;
+  story: unknown;
+  direction: unknown;
+  characters: Character[];
+  events: TimelineEvent[];
+  infoCards: InfoCard[];
+  cover: string | null;
+}
+
+export async function dumpBook(bookId: string): Promise<BackupData> {
+  const book = await db.books.get(bookId);
+  if (!book) throw new Error('Storybook not found');
+  const [story, direction, characters, events, infoCards, cover] = await Promise.all([
+    db.docs.get(storyDocId(bookId)),
+    db.docs.get(directionDocId(bookId)),
+    db.characters.where('bookId').equals(bookId).toArray(),
+    db.events.where('bookId').equals(bookId).toArray(),
+    db.infoCards.where('bookId').equals(bookId).toArray(),
+    db.covers.get(bookId),
+  ]);
+  return {
+    format: BACKUP_FORMAT, exportedAt: new Date().toISOString(), book,
+    story: story?.content ?? null, direction: direction?.content ?? null,
+    characters, events, infoCards, cover: cover?.data ?? null,
+  };
+}
+
+/** Inserts a dumped storybook as a NEW storybook (new ids everywhere). Used by Clone and backup restore. */
+export async function insertBookData(d: BackupData, title: string): Promise<string> {
+  const id = uid();
+  const now = Date.now();
+  const charIds = new Map(d.characters.map((c) => [c.id, uid()]));
+  const cardIds = new Map(d.infoCards.map((c) => [c.id, uid()]));
+  const book: Book = {
+    ...defaultsFor(d.book),
+    id, title, createdAt: now, updatedAt: now,
+  };
+  await db.transaction('rw', [db.books, db.docs, db.characters, db.events, db.infoCards, db.covers], async () => {
+    await db.books.add(book);
+    await db.docs.add({ id: storyDocId(id), bookId: id, content: d.story ?? null, updatedAt: now });
+    await db.docs.add({ id: directionDocId(id), bookId: id, content: d.direction ?? null, updatedAt: now });
+    await db.characters.bulkAdd(d.characters.map((c) => ({
+      ...c, id: charIds.get(c.id)!, bookId: id, updatedAt: now,
+      relations: (c.relations ?? []).filter((r) => charIds.has(r.targetId)).map((r) => ({ ...r, targetId: charIds.get(r.targetId)! })),
+    })));
+    await db.events.bulkAdd(d.events.map((e) => ({ ...e, id: uid(), bookId: id, updatedAt: now })));
+    await db.infoCards.bulkAdd(d.infoCards.map((c) => ({
+      ...c, id: cardIds.get(c.id)!, bookId: id, updatedAt: now,
+      parentId: c.parentId && cardIds.has(c.parentId) ? cardIds.get(c.parentId)! : null,
+    })));
+    if (d.cover) await db.covers.put({ bookId: id, data: d.cover, updatedAt: now });
+  });
+  return id;
+}
+
+/** Fills fields missing from older or hand-made book objects. */
+export function defaultsFor(b: Partial<Book>): Book {
+  const lang = b.language || 'en';
+  return {
+    id: b.id ?? uid(),
+    title: b.title || 'Untitled',
+    category: b.category || DEFAULT_CATEGORY,
+    language: lang,
+    dir: b.dir ?? (RTL_LANGS.includes(lang) ? 'rtl' : 'ltr'),
+    bodyLevel: b.bodyLevel ?? 4,
+    roles: b.roles ?? { 1: 'part', 2: 'chapter', 3: 'scene', 4: 'none', 5: 'none', 6: 'none' },
+    calendar: b.calendar ?? { type: 'gregorian', months: defaultCustomMonths(), era: '' },
+    gapFactor: b.gapFactor ?? 3,
+    sectionTimes: b.sectionTimes ?? {},
+    createdAt: b.createdAt ?? Date.now(),
+    updatedAt: b.updatedAt ?? Date.now(),
+  };
+}
+
+export async function cloneBook(bookId: string) {
+  const d = await dumpBook(bookId);
+  return insertBookData(d, `${d.book.title} (copy)`);
+}
+
+export const isRTLText = (s: string) => {
+  const ar = (s.match(/[\u0590-\u08FF]/g) ?? []).length;
+  const lat = (s.match(/[A-Za-z]/g) ?? []).length;
+  return ar > lat;
+};
 
 /** Effective role of a heading level (the body level is never structural). */
 export const roleOf = (book: Book, level: number): Role =>

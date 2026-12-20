@@ -1,4 +1,29 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+
+export function Menu({ items, onClose, anchor }: { items: { label: string; onClick: () => void; danger?: boolean }[]; onClose: () => void; anchor: DOMRect }) {
+  const right = Math.max(8, window.innerWidth - anchor.right);
+  return (
+    <>
+      <div className="pop-back" onMouseDown={onClose} />
+      <div className="menu" role="menu" style={{ top: anchor.bottom + 4, right }}>
+        {items.map((it) => (
+          <button key={it.label} role="menuitem" className={'menu-item' + (it.danger ? ' danger' : '')} onClick={() => { onClose(); it.onClick(); }}>{it.label}</button>
+        ))}
+      </div>
+    </>
+  );
+}
+
+export function download(name: string, data: BlobPart, type: string) {
+  const blob = new Blob([data], { type });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+export const safeName = (s: string) => (s.trim() || 'storybook').replace(/[\\/:*?"<>|#%&{}$!'@+`=]+/g, '').replace(/\s+/g, ' ').slice(0, 80);
+
 import type { CalendarDef, SDate } from './db';
 import { daysInMonth, monthNames } from './calendar';
 
@@ -63,47 +88,64 @@ export function DateInput({ cal, value, onChange }: { cal: CalendarDef; value: S
   );
 }
 
-export function TagInput({ value, onChange, placeholder }: { value: string[]; onChange: (v: string[]) => void; placeholder?: string }) {
+export function TagInput({ value, onChange, placeholder, dir }: { value: string[]; onChange: (v: string[]) => void; placeholder?: string; dir?: 'rtl' | 'ltr' }) {
   const [draft, setDraft] = useState('');
-  const add = () => {
-    const parts = draft.split(/[,،]/).map((s) => s.trim()).filter(Boolean);
-    if (parts.length) onChange([...value, ...parts.filter((p) => !value.includes(p))]);
-    setDraft('');
+  const inp = useRef<HTMLInputElement>(null);
+  const commit = (text: string) => {
+    const parts = text.split(/[,،\n]/).map((s) => s.trim()).filter(Boolean);
+    const lower = value.map((v) => v.toLowerCase());
+    const add = parts.filter((p, i) => !lower.includes(p.toLowerCase()) && parts.findIndex((q) => q.toLowerCase() === p.toLowerCase()) === i);
+    if (add.length) onChange([...value, ...add]);
   };
   return (
-    <div className="tags">
+    // A form makes Enter work on every phone keyboard (Android often sends no usable key code).
+    <form className="tags" dir={dir} onSubmit={(e) => { e.preventDefault(); commit(draft); setDraft(''); inp.current?.focus(); }}>
       {value.map((t) => (
         <span key={t} className="tag">
           {t}
-          <button onClick={() => onChange(value.filter((x) => x !== t))} aria-label={`Remove ${t}`}>×</button>
+          <button type="button" onClick={() => onChange(value.filter((x) => x !== t))} aria-label={`Remove ${t}`}>×</button>
         </span>
       ))}
       <input
+        ref={inp}
         value={draft}
         placeholder={placeholder}
-        onChange={(e) => setDraft(e.target.value)}
-        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); add(); } }}
-        onBlur={add}
+        enterKeyHint="next"
+        autoCapitalize="words"
+        onChange={(e) => {
+          const v = e.target.value;
+          // comma typed (incl. Arabic comma): commit everything before it, keep typing
+          if (/[,،]/.test(v)) { const i = Math.max(v.lastIndexOf(','), v.lastIndexOf('،')); commit(v.slice(0, i)); setDraft(v.slice(i + 1)); }
+          else setDraft(v);
+        }}
+        onBlur={() => { if (draft.trim()) { commit(draft); setDraft(''); } }}
       />
-    </div>
+      <button type="submit" className="tag-add" aria-label="Add" disabled={!draft.trim()} onMouseDown={(e) => e.preventDefault()}>+</button>
+    </form>
   );
 }
 
-/** Debounced callback that flushes on unmount. */
-export function useDebounced<T>(fn: (v: T) => void, ms: number) {
+export interface Debounced<T> { (v: T): void; flush: () => void; cancel: () => void }
+/** Debounced callback that flushes on unmount. Has .flush() and .cancel(). */
+export function useDebounced<T>(fn: (v: T) => void, ms: number): Debounced<T> {
   const t = useRef<number | null>(null);
   const pending = useRef<{ v: T } | null>(null);
   const fnRef = useRef(fn);
   fnRef.current = fn;
-  useEffect(() => () => {
-    if (t.current) clearTimeout(t.current);
-    if (pending.current) fnRef.current(pending.current.v);
-  }, []);
-  return (v: T) => {
-    pending.current = { v };
-    if (t.current) clearTimeout(t.current);
-    t.current = window.setTimeout(() => { t.current = null; const p = pending.current; pending.current = null; if (p) fnRef.current(p.v); }, ms);
-  };
+  const api = useRef<Debounced<T> | null>(null);
+  if (!api.current) {
+    const run = () => { if (t.current) clearTimeout(t.current); t.current = null; const p = pending.current; pending.current = null; if (p) fnRef.current(p.v); };
+    const f = ((v: T) => {
+      pending.current = { v };
+      if (t.current) clearTimeout(t.current);
+      t.current = window.setTimeout(run, ms);
+    }) as Debounced<T>;
+    f.flush = run;
+    f.cancel = () => { if (t.current) clearTimeout(t.current); t.current = null; pending.current = null; };
+    api.current = f;
+  }
+  useEffect(() => () => api.current?.flush(), []);
+  return api.current;
 }
 
 export const I = {
@@ -120,4 +162,8 @@ export const I = {
   menu: <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16" /></svg>,
   gear: <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1" /></svg>,
   back: <svg viewBox="0 0 24 24"><path d="M15 5 8 12l7 7" /></svg>,
+  more: <svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.4" /><circle cx="12" cy="12" r="1.4" /><circle cx="19" cy="12" r="1.4" /></svg>,
+  download: <svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></svg>,
+  upload: <svg viewBox="0 0 24 24"><path d="M12 20V9M7 14l5-5 5 5M5 4h14" /></svg>,
+  copy: <svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" /></svg>,
 };

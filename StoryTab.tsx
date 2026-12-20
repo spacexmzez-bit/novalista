@@ -10,6 +10,7 @@ import { formatDate } from './calendar';
 import { Toolbar } from './Toolbar';
 import { CharacterPopover } from './CharacterCard';
 import { DateInput, I, Modal, useDebounced } from './ui';
+import { hasHistory, recordSnapshot, registerEditor, registerReloader, SESSION_IDLE_MS } from './history';
 
 export interface Jump { sid: string; nonce: number }
 
@@ -49,6 +50,30 @@ function StoryEditor({ book, initial, jump, onOpenCharacter, onOpenDirection }: 
     db.docs.put({ id: storyDocId(book.id), bookId: book.id, content: doc.toJSON(), updatedAt: now });
     db.books.update(book.id, { updatedAt: now });
   }, 600);
+
+  /* ---- editing sessions for History: a session ends after 90 s without edits, or when the app is hidden/closed ---- */
+  const dirty = useRef(false);
+  const idle = useRef<number | null>(null);
+  const lastDoc = useRef<PMNode | null>(null);
+  const endSession = useRef(async (forceSave = false) => {});
+  endSession.current = async (forceSave = false) => {
+    if (idle.current) { clearTimeout(idle.current); idle.current = null; }
+    const doc = lastDoc.current;
+    const wasDirty = dirty.current;
+    dirty.current = false;
+    if (!doc || (!wasDirty && !forceSave)) return;
+    save.cancel();
+    const json = doc.toJSON();
+    const now = Date.now();
+    await db.docs.put({ id: storyDocId(book.id), bookId: book.id, content: json, updatedAt: now });
+    if (wasDirty) await recordSnapshot(bookRef.current, json, 'session');
+  };
+  const markDirty = (doc: PMNode) => {
+    lastDoc.current = doc;
+    dirty.current = true;
+    if (idle.current) clearTimeout(idle.current);
+    idle.current = window.setTimeout(() => endSession.current(), SESSION_IDLE_MS);
+  };
   const recalc = useDebounced<PMNode>((doc) => {
     setOutline(getOutline(doc, bookRef.current));
     setWords(totalWords(doc));
@@ -72,9 +97,37 @@ function StoryEditor({ book, initial, jump, onOpenCharacter, onOpenDirection }: 
     content: (initial as object) ?? '',
     editorProps: { attributes: { class: 'prose story', dir: book.dir, lang: book.language, spellcheck: 'true' } },
     onCreate: ({ editor: ed }) => { setOutline(getOutline(ed.state.doc, bookRef.current)); setWords(totalWords(ed.state.doc)); },
-    onUpdate: ({ editor: ed }) => { save(ed.state.doc); recalc(ed.state.doc); readCursor(ed); },
+    onUpdate: ({ editor: ed }) => { save(ed.state.doc); recalc(ed.state.doc); readCursor(ed); markDirty(ed.state.doc); },
     onSelectionUpdate: ({ editor: ed }) => readCursor(ed),
   }, [book.id]);
+
+  useEffect(() => {
+    if (!editor) return;
+    lastDoc.current = editor.state.doc;
+    hasHistory(book.id).then((h) => { if (!h && !editor.isDestroyed) recordSnapshot(bookRef.current, editor.state.doc.toJSON(), 'baseline', 'History started', true); });
+    const unFlush = registerEditor(book.id, () => endSession.current(true));
+    const unReload = registerReloader(book.id, async () => {
+      const r = await db.docs.get(storyDocId(book.id));
+      if (editor.isDestroyed) return;
+      save.cancel();
+      dirty.current = false;
+      editor.commands.setContent((r?.content as object) ?? '', { emitUpdate: false });
+      lastDoc.current = editor.state.doc;
+      setOutline(getOutline(editor.state.doc, bookRef.current));
+      setWords(totalWords(editor.state.doc));
+    });
+    const onHide = () => { if (document.visibilityState === 'hidden') endSession.current(); };
+    const onPageHide = () => endSession.current();
+    document.addEventListener('visibilitychange', onHide);
+    window.addEventListener('pagehide', onPageHide);
+    return () => {
+      unFlush(); unReload();
+      document.removeEventListener('visibilitychange', onHide);
+      window.removeEventListener('pagehide', onPageHide);
+      endSession.current();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editor, book.id]);
 
   // language / direction changes
   useEffect(() => {
