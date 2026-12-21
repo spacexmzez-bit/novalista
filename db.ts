@@ -89,6 +89,11 @@ export interface LogEntry {
   snapshotId: string | null;
 }
 
+/** Key/value settings of this device (sync server address and passcode). */
+export interface MetaRow { key: string; value: unknown }
+/** What this device knew about a storybook the last time it synced. */
+export interface SyncState { bookId: string; rev: string; localUpdatedAt: number; syncedAt: number }
+
 export interface InfoCard {
   id: string;
   bookId: string;
@@ -109,6 +114,8 @@ class StoryDB extends Dexie {
   blocks!: Table<Block, string>;
   snapshots!: Table<Snapshot, string>;
   log!: Table<LogEntry, string>;
+  meta!: Table<MetaRow, string>;
+  syncState!: Table<SyncState, string>;
   constructor() {
     super('storybook-db');
     this.version(1).stores({
@@ -130,6 +137,7 @@ class StoryDB extends Dexie {
           if (!b.category) b.category = DEFAULT_CATEGORY;
         }),
       );
+    this.version(3).stores({ meta: 'key', syncState: 'bookId' });
   }
 }
 
@@ -144,7 +152,7 @@ export const uid = () =>
 export const storyDocId = (bookId: string) => `story:${bookId}`;
 export const directionDocId = (bookId: string) => `dir:${bookId}`;
 
-/** Marks the book as modified (used later by sync). */
+/** Marks the book as modified (sync compares this with the time of the last sync). */
 export const touchBook = (bookId: string) => db.books.update(bookId, { updatedAt: Date.now() });
 
 export const RTL_LANGS = ['ar', 'fa', 'ur', 'he', 'ps', 'ku', 'yi'];
@@ -192,8 +200,9 @@ export async function createBook(title: string, language: string, calendarType: 
 }
 
 export async function deleteBook(bookId: string) {
-  await db.transaction('rw', [db.books, db.docs, db.characters, db.events, db.infoCards, db.covers, db.blocks, db.snapshots, db.log], async () => {
+  await db.transaction('rw', [db.books, db.docs, db.characters, db.events, db.infoCards, db.covers, db.blocks, db.snapshots, db.log, db.syncState], async () => {
     await db.books.delete(bookId);
+    await db.syncState.delete(bookId);
     await db.covers.delete(bookId);
     for (const t of [db.docs, db.characters, db.events, db.infoCards, db.blocks, db.snapshots, db.log] as Table<{ bookId: string }, string>[]) {
       await t.where('bookId').equals(bookId).delete();

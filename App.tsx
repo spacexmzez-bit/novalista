@@ -5,6 +5,7 @@ import { BookPage, TABS, type Tab } from './BookPage';
 import { ImportDialog, useCategories } from './ImportDialog';
 import { CategoryInput } from './SettingsModal';
 import { useInstall } from './install';
+import { SyncDialog } from './SyncDialog';
 import { Field, I, Modal } from './ui';
 
 function parseHash(h: string): { bookId: string | null; tab: Tab } {
@@ -33,6 +34,7 @@ function Library({ go }: { go: (h: string) => void }) {
   const [creating, setCreating] = useState(false);
   const [importing, setImporting] = useState(false);
   const [installHelp, setInstallHelp] = useState(false);
+  const [syncing, setSyncing] = useState(false);
   const [filter, setFilterState] = useState<string>(() => { try { return localStorage.getItem(FILTER_KEY) ?? ''; } catch { return ''; } });
   const setFilter = (f: string) => { setFilterState(f); try { localStorage.setItem(FILTER_KEY, f); } catch { /* private mode */ } };
   const inst = useInstall();
@@ -59,6 +61,7 @@ function Library({ go }: { go: (h: string) => void }) {
         </div>
         <div className="row wrap end">
           {inst.mode && <button className="btn ghost" onClick={() => (inst.mode === 'prompt' ? inst.install() : setInstallHelp(true))}>{I.download} Install app</button>}
+          <button className="btn ghost" onClick={() => setSyncing(true)}>{I.cloud} Sync</button>
           <button className="btn ghost" onClick={() => setImporting(true)}>{I.upload} Import</button>
           <button className="btn primary" onClick={() => setCreating(true)}>+ New storybook</button>
         </div>
@@ -100,8 +103,9 @@ function Library({ go }: { go: (h: string) => void }) {
           </div>
         </section>
       ))}
-      <p className="muted small foot-note">Everything is saved on this device. Sync between devices comes in a later version.</p>
+      <p className="muted small foot-note">Everything is saved on this device. Use Sync to keep your own copy on your server.</p>
       {creating && <CreateModal onClose={() => setCreating(false)} onCreated={(id) => go(`#/book/${id}/story`)} defaultCategory={activeFilter || DEFAULT_CATEGORY} />}
+      {syncing && <SyncDialog onClose={() => setSyncing(false)} />}
       {importing && <ImportDialog book={null} onClose={() => setImporting(false)} onCreated={(id) => { setImporting(false); go(`#/book/${id}/story`); }} />}
       {installHelp && (
         <Modal title="Install Storybook" onClose={() => setInstallHelp(false)}>

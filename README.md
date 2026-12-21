@@ -9,9 +9,9 @@ Storybook is an app for writing novels and stories. Each story lives in its own 
 - writing statistics
 - a full edit history
 
-The app runs in the browser, can be installed on phones and computers, and works offline. Everything is saved on the device you use. Sync between devices is planned for a later version (see [Roadmap](#roadmap)).
+The app runs in the browser, can be installed on phones and computers, and works offline. Everything is saved on the device you use. Storybooks can be copied between your devices with manual sync to your own Cloudflare server (see [Sync](#18-sync-between-devices)).
 
-Version **0.4.0**.
+Version **0.5.0**.
 
 ---
 
@@ -33,9 +33,10 @@ Version **0.4.0**.
 15. [Clone and delete](#15-clone-and-delete)
 16. [Install as an app and offline use](#16-install-as-an-app-and-offline-use)
 17. [Where your data lives](#17-where-your-data-lives)
-18. [Keyboard shortcuts](#18-keyboard-shortcuts)
-19. [Developer guide](#19-developer-guide)
-20. [Roadmap](#roadmap)
+18. [Sync between devices](#18-sync-between-devices)
+19. [Keyboard shortcuts](#19-keyboard-shortcuts)
+20. [Developer guide](#20-developer-guide)
+21. [Roadmap](#roadmap)
 
 ---
 
@@ -64,6 +65,7 @@ The library is the home screen. It lists every storybook on this device, with th
   - A new storybook created while a filter is active starts in that category.
 - **+ New storybook**: see [Getting started](#1-getting-started).
 - **Import**: creates a new storybook from a text file, or restores a full backup. See [Import](#12-import).
+- **Sync**: opens the sync dialog (upload, download and compare storybooks with your own server). See [Sync](#18-sync-between-devices).
 - **Install app**: appears when the app can be installed and isn't already. See [Install](#16-install-as-an-app-and-offline-use).
 
 ---
@@ -467,12 +469,66 @@ Open it from **⋯ → Export…**.
 ## 17. Where your data lives
 - **Storage**: everything is stored in the browser's **IndexedDB** on this device. The app asks the browser for persistent storage so the data isn't cleared when space runs low.
 - **Clearing site data** for this site in the browser deletes your storybooks. Keep **Full backups** of important work.
-- **Devices**: each device and browser has its own separate data until sync arrives.
-- **No account, no server.** Nothing is uploaded anywhere. The *Copy format* text for AI helpers only goes where you paste it.
+- **Devices**: each device and browser has its own separate data. [Sync](#18-sync-between-devices) copies storybooks between them when you press a button.
+- **No account.** Nothing is uploaded unless you connect your own server in the sync dialog and press Upload. The *Copy format* text for AI helpers only goes where you paste it.
+- **Sync settings** (server address and passcode) are stored in this browser's IndexedDB only. They are never part of an export or backup.
 
 ---
 
-## 18. Keyboard shortcuts
+## 18. Sync between devices
+Sync is **manual** and uses **your own** Cloudflare Worker and D1 database. Nothing happens in the background; every upload and download is a button press.
+
+### One-time server setup (about 10 minutes)
+1. **D1 database**: Cloudflare dashboard → *Storage & Databases → D1 SQL Database → Create* → name `storybook`. You do not need to create tables; the Worker creates them.
+2. **Worker**: *Workers & Pages → Create → Worker* → name `storybook-sync` → Deploy. Then **Edit code**, replace everything with the contents of `worker.js` from this repo, and **Deploy**.
+3. **Binding**: Worker → *Settings → Bindings → Add → D1 database* → variable name **`DB`**, database `storybook`.
+4. **Secret**: Worker → *Settings → Variables and Secrets* → add a **Secret** named **`SYNC_PASSCODE`** with a long random value (16+ characters). Keep it in a password manager.
+5. **Variable**: in the same place add a **Text** variable named **`ALLOWED_ORIGIN`** with this site's address exactly, e.g. `https://novalistaa.mazendev.com` (no trailing slash).
+6. Open the Worker address (`https://storybook-sync.<you>.workers.dev`) once to deploy; a "Wrong passcode" reply is normal and means it works.
+
+`worker.js` is not part of the website; it only lives in the repo so you always have the code.
+
+### Connecting a device
+Library → **Sync** (or a storybook's **⋯ → Sync…**). Enter the Worker address and the passcode, then **Connect**. The app tests the connection first. The passcode is saved on this device only. **Disconnect** forgets it.
+
+### The list
+Every storybook known on this device or on the server is listed with a status:
+| Status | Meaning | Buttons |
+|---|---|---|
+| **Not on server** | Exists only here | Upload |
+| **Only on server** | Exists only on the server (for example when you set up a new device) | Download |
+| **In sync** | Same on both sides | none needed |
+| **Changed here** | You edited it after the last sync | Upload |
+| **Newer on server** | Another device uploaded a newer version and you haven't edited here | Download |
+| **Changed on both** | Both sides changed (or this device never synced a copy that already exists on the server) | Keep this device's copy / Keep the server's copy |
+
+The book you are in is listed first and marked *open now*. **Refresh** re-reads the server. Sizes show how much the server holds for each book.
+
+### What is synced
+The whole storybook: story, direction notes, characters, timeline events, general info cards, settings, section times, category, **cover**, and the **history** (versions and log).
+- **History is merged**, not replaced: after a download you have the versions from both devices, then the normal 8-day limit applies.
+- Everything else follows the copy you keep.
+- Open editors are saved first when you upload, and reloaded safely after a download.
+
+### Conflicts
+Sync never overwrites silently:
+- If the server copy changed since your last sync and you also edited here, the book shows **Changed on both**. Choose which copy to keep. Each choice asks for a second click ("Sure? …") because the other copy is replaced.
+- If the server rejects an upload because it changed meanwhile, you get a message, the list refreshes, and you choose again.
+- Tip: for a copy of both versions, press **Clone storybook** first, keep one version, and compare by hand.
+
+### Delete from server
+Removes only the server copy after a second click. The copy on your devices stays, and shows as *Not on server* if you want to upload it again. Deleting a storybook on a device never deletes it from the server.
+
+### Notes and limits
+- Large books are uploaded in pieces (about 400,000 characters each), because D1 rows are limited to 2 MB. The upload is committed only after all pieces arrive, so a failed upload never damages the server copy.
+- A single shared passcode protects the server. Use a long one and change the `SYNC_PASSCODE` secret if it ever leaks (then reconnect each device).
+- The Worker also rejects requests from any website other than `ALLOWED_ORIGIN`.
+- Sync needs internet; everything else keeps working offline.
+- Sync compares *this device's* edit time with the time of its last sync, so device clocks don't have to agree.
+
+---
+
+## 19. Keyboard shortcuts
 | Keys | Action |
 |---|---|
 | Ctrl/Cmd + B | Bold |
@@ -486,7 +542,7 @@ Open it from **⋯ → Export…**.
 
 ---
 
-## 19. Developer guide
+## 20. Developer guide
 ### Stack
 - React 19, TypeScript and Vite
 - Tiptap 3 (ProseMirror) for the editors
@@ -525,6 +581,8 @@ The build uses relative paths and hash routing, so any repo name or sub-path wor
 | `jsonImport.ts` | JSON parser, validation, matching, merge, and the AI prompt |
 | `BookDialogs.tsx`, `exporter.ts` | Export dialog, delete dialog, all export formats |
 | `SettingsModal.tsx` | Settings, cover resizing, category input |
+| `sync.ts`, `SyncDialog.tsx` | Sync client (chunking, upload, download, status) and its dialog |
+| `worker.js` | The Cloudflare Worker code to paste into your Worker (not part of the build) |
 | `db.ts` | Database schema and migrations, create, delete, clone, backup |
 | `extensions.ts` | Editor extensions: Quotation, time tags, unlink mark, heading ids, name detection, direction chips |
 | `outline.ts`, `calendar.ts` | Part/chapter splitting, time lookup, calendars |
@@ -532,7 +590,7 @@ The build uses relative paths and hash routing, so any repo name or sub-path wor
 | `ui.tsx`, `Toolbar.tsx`, `styles.css` | Shared UI, toolbar, styles (light and dark follow the system) |
 | `icon*.png`, `icon.svg`, `apple-touch-icon.png` | App icons |
 
-### Data model (IndexedDB `storybook-db`, version 2)
+### Data model (IndexedDB `storybook-db`, version 3)
 | Table | Holds |
 |---|---|
 | `books` | Title, category, language, direction, body level, heading roles, calendar, gap threshold, section times, dates |
@@ -542,10 +600,12 @@ The build uses relative paths and hash routing, so any repo name or sub-path wor
 | `blocks` | History: each stored paragraph/heading once, keyed by book + content hash |
 | `snapshots` | History: ordered list of block hashes per version |
 | `log` | History log entries (kept permanently; collapsed per day after 8 edit-days) |
+| `meta` | Device settings: sync server address and passcode |
+| `syncState` | Per storybook: the server revision and local edit time of the last sync |
 
 Storybooks created with 0.3 are upgraded automatically: they get the *Uncategorized* category and start a history when first opened.
 
 ---
 
 ## Roadmap
-**Phase 4: sync.** Manual push and pull to your own Cloudflare D1 database through a Worker protected by a passcode, so the same storybooks are on every device. Snapshots will sync too, and each side sends only what the other is missing. Large books will be stored in pieces, because a D1 row is limited to 2 MB.
+Sync (phase 4) is done. Ideas not built yet: history for characters, timeline and info cards; automatic sync; accent-insensitive name detection; PDF and RTF import.

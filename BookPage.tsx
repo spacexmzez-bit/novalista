@@ -9,6 +9,7 @@ import { InfoTab } from './InfoTab';
 import { AnalysisTab } from './AnalysisTab';
 import { HistoryTab } from './HistoryTab';
 import { SettingsModal } from './SettingsModal';
+import { SyncDialog } from './SyncDialog';
 import { ImportDialog } from './ImportDialog';
 import { DeleteDialog, ExportDialog } from './BookDialogs';
 import { flushEditor } from './history';
@@ -25,7 +26,7 @@ export const TABS: { id: Tab; label: string }[] = [
   { id: 'history', label: 'History' },
 ];
 
-type Dialog = 'settings' | 'import' | 'export' | 'delete' | null;
+type Dialog = 'settings' | 'import' | 'export' | 'sync' | 'delete' | null;
 
 export function BookPage({ bookId, tab, go }: { bookId: string; tab: Tab; go: (hash: string) => void }) {
   const book = useLiveQuery(() => db.books.get(bookId), [bookId], null);
@@ -86,11 +87,13 @@ export function BookPage({ bookId, tab, go }: { bookId: string; tab: Tab; go: (h
         { label: 'Settings', onClick: () => setDialog('settings') },
         { label: 'Import…', onClick: () => setDialog('import') },
         { label: 'Export…', onClick: () => setDialog('export') },
+        { label: 'Sync…', onClick: () => setDialog('sync') },
         { label: 'Clone storybook', onClick: clone },
         { label: 'Delete storybook…', onClick: () => setDialog('delete'), danger: true },
       ]} />}
       {dialog === 'settings' && <SettingsModal book={book} onClose={() => setDialog(null)} onDelete={() => setDialog('delete')} />}
       {dialog === 'import' && <ImportDialog book={book} runExclusive={runExclusive} onClose={() => setDialog(null)} onCreated={(id) => { setDialog(null); go(`#/book/${id}/story`); }} />}
+      {dialog === 'sync' && <SyncDialog currentBookId={book.id} runExclusive={runExclusive} onClose={() => setDialog(null)} />}
       {dialog === 'export' && <ExportDialog book={book} onClose={() => setDialog(null)} />}
       {dialog === 'delete' && <DeleteDialog book={book} onClose={() => setDialog(null)} onDeleted={() => { setDialog(null); go('#/'); }} />}
     </div>
