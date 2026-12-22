@@ -5,21 +5,20 @@ import { KEEP_DAYS, restoreSnapshot, snapshotDoc } from './history';
 import { docText } from './convert';
 import { Modal } from './ui';
 
-const KIND: Record<LogEntry['kind'], string> = { baseline: 'History started', session: 'Editing session', restore: 'Restored', import: 'Import' };
+const KIND: Record<LogEntry['kind'], string> = { baseline: 'History started', session: 'Editing session', restore: 'Restored', import: 'Import', replace: 'Find & replace' };
 
 export function HistoryTab({ book, runExclusive }: { book: Book; runExclusive: (fn: () => Promise<void>) => Promise<void> }) {
   const log = useLiveQuery(() => db.log.where('[bookId+at]').between([book.id, -Infinity], [book.id, Infinity]).reverse().toArray(), [book.id]);
-  const snaps = useLiveQuery(() => db.snapshots.where('bookId').equals(book.id).toArray(), [book.id]);
+  const snapIds = useLiveQuery(async () => new Set(await db.snapshots.where('bookId').equals(book.id).primaryKeys()), [book.id]);
   const [view, setView] = useState<{ snap: Snapshot; entry: LogEntry; text: string } | null>(null);
-  const snapById = useMemo(() => new Map((snaps ?? []).map((s) => [s.id, s])), [snaps]);
-  const latestId = useMemo(() => (snaps ?? []).reduce<Snapshot | null>((m, s) => (!m || s.at > m.at ? s : m), null)?.id, [snaps]);
+  const latestId = useMemo(() => log?.find((e) => e.snapshotId && snapIds?.has(e.snapshotId))?.snapshotId, [log, snapIds]); // log is newest first
 
-  if (!log || !snaps) return <div className="loading">Loading…</div>;
+  if (!log || !snapIds) return <div className="loading">Loading…</div>;
   const days = new Map<string, LogEntry[]>();
   for (const e of log) days.set(e.day, [...(days.get(e.day) ?? []), e]);
 
   const open = async (entry: LogEntry) => {
-    const snap = entry.snapshotId ? snapById.get(entry.snapshotId) : undefined;
+    const snap = entry.snapshotId ? await db.snapshots.get(entry.snapshotId) : undefined;
     if (!snap) return;
     setView({ snap, entry, text: docText((await snapshotDoc(snap)) as never) });
   };
@@ -44,7 +43,7 @@ export function HistoryTab({ book, runExclusive }: { book: Book; runExclusive: (
                 <span className="muted small"> · <span className="plus">+{add.toLocaleString()}</span> <span className="minus">−{rem.toLocaleString()}</span></span></h4>
               <ul>
                 {entries.map((e) => {
-                  const snap = e.snapshotId ? snapById.get(e.snapshotId) : undefined;
+                  const snap = !!e.snapshotId && snapIds.has(e.snapshotId);
                   return (
                     <li key={e.id} className={'h-entry kind-' + e.kind}>
                       <span className="h-time">{e.collapsed ? `${e.sessions} sessions` : new Date(e.at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</span>
@@ -53,7 +52,7 @@ export function HistoryTab({ book, runExclusive }: { book: Book; runExclusive: (
                           <b>{e.collapsed ? 'Day summary' : KIND[e.kind]}</b>
                           {e.kind !== 'baseline' && <> · <span className="plus">+{e.added.toLocaleString()}</span> <span className="minus">−{e.removed.toLocaleString()}</span></>}
                           <span className="muted small"> · {e.words.toLocaleString()} words</span>
-                          {snap?.id === latestId && <span className="tag-now">current</span>}
+                          {snap && e.snapshotId === latestId && <span className="tag-now">current</span>}
                         </div>
                         {e.note && <div className="muted small" dir="auto">{e.note}</div>}
                         {e.sections.length > 0 && <div className="h-secs" dir="auto">{e.sections.join(' · ')}</div>}

@@ -1,11 +1,13 @@
+import { Select } from './Select';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 export function Menu({ items, onClose, anchor }: { items: { label: string; onClick: () => void; danger?: boolean }[]; onClose: () => void; anchor: DOMRect }) {
-  const right = Math.max(8, window.innerWidth - anchor.right);
+  const right = Math.min(Math.max(8, window.innerWidth - anchor.right), Math.max(8, window.innerWidth - 216));
+  const below = window.innerHeight - anchor.bottom > items.length * 44 + 20;
   return (
     <>
       <div className="pop-back" onMouseDown={onClose} />
-      <div className="menu" role="menu" style={{ top: anchor.bottom + 4, right }}>
+      <div className="menu" role="menu" style={below ? { top: anchor.bottom + 4, right } : { bottom: Math.max(8, Math.min(window.innerHeight - anchor.top + 4, window.innerHeight - items.length * 44 - 20)), right }}>
         {items.map((it) => (
           <button key={it.label} role="menuitem" className={'menu-item' + (it.danger ? ' danger' : '')} onClick={() => { onClose(); it.onClick(); }}>{it.label}</button>
         ))}
@@ -78,10 +80,7 @@ export function DateInput({ cal, value, onChange }: { cal: CalendarDef; value: S
   return (
     <div className="date-input">
       <input type="number" placeholder="Day" min={1} max={maxD} value={d} disabled={!m} onChange={(e) => setD(e.target.value)} />
-      <select value={m} onChange={(e) => setM(e.target.value)}>
-        <option value="">— Month —</option>
-        {names.map((n, i) => <option key={i} value={i + 1}>{n}</option>)}
-      </select>
+      <Select label="Month" value={m} onChange={setM} filter={false} options={[{ value: '', label: '— Month —' }, ...names.map((n, i) => ({ value: String(i + 1), label: n, hint: String(i + 1) }))]} />
       <input type="number" placeholder="Year" value={y} onChange={(e) => setY(e.target.value)} />
       {cal.era && <span className="era">{cal.era}</span>}
     </div>
@@ -165,6 +164,12 @@ export const I = {
   more: <svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.4" /><circle cx="12" cy="12" r="1.4" /><circle cx="19" cy="12" r="1.4" /></svg>,
   download: <svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></svg>,
   upload: <svg viewBox="0 0 24 24"><path d="M12 20V9M7 14l5-5 5 5M5 4h14" /></svg>,
+  chevron: <svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" /></svg>,
+  up: <svg viewBox="0 0 24 24"><path d="m6 15 6-6 6 6" /></svg>,
+  down: <svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></svg>,
+  search: <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4.5 4.5" /></svg>,
+  userPlus: <svg viewBox="0 0 24 24"><circle cx="10" cy="8" r="3.6" /><path d="M3.5 20c.4-4 3-6 6.500-6 1.300 0 2.500.3 3.500.9M18 14v6M15 17h6" /></svg>,
+  plus: <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg>,
   cloud: <svg viewBox="0 0 24 24"><path d="M7 18a4 4 0 0 1-.5-7.97A6 6 0 0 1 18 9.5a4.2 4.2 0 0 1-.5 8.5H7z" /></svg>,
   copy: <svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" /></svg>,
 };

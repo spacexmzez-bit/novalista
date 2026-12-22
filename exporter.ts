@@ -1,6 +1,5 @@
 import { db, directionDocId, dumpBook, roleOf, storyDocId, type Book, type Character, type InfoCard, type TimelineEvent } from './db';
-import { docFromJSON } from './extensions';
-import { getOutline, sectionLabel } from './outline';
+import { outlineOf, sectionLabel } from './outline';
 import { absDay, formatDate } from './calendar';
 import { download, safeName } from './ui';
 import type { J } from './convert';
@@ -86,15 +85,9 @@ export async function gather(bookId: string, o: ExportOptions): Promise<Gathered
   const storyJSON = ((await db.docs.get(storyDocId(bookId)))?.content as J | null) ?? { type: 'doc', content: [] };
   let nodes = storyJSON.content ?? [];
   if (o.sids) {
-    const pm = docFromJSON(storyJSON);
-    if (pm) {
-      const outline = getOutline(pm, book);
-      const ranges = outline.filter((s) => o.sids!.includes(s.sid)).map((s) => [s.pos, s.end] as const);
-      const keep: J[] = [];
-      let i = 0;
-      pm.forEach((_n, pos) => { if (ranges.some(([a, b]) => pos >= a && pos < b)) keep.push(nodes[i]); i++; });
-      nodes = keep;
-    }
+    const want = new Set(o.sids);
+    const ranges = outlineOf(nodes, book).filter((s) => want.has(s.sid)).map((s) => [s.pos, s.end] as const);
+    nodes = nodes.filter((_n, i) => ranges.some(([a, b]) => i >= a && i < b));
   }
   const blocks = flatten(nodes, book);
 
@@ -118,8 +111,7 @@ export async function gather(bookId: string, o: ExportOptions): Promise<Gathered
   }
   if (ap.timeline) {
     const evs = (await db.events.where('bookId').equals(bookId).toArray()) as TimelineEvent[];
-    const pm = docFromJSON(storyJSON);
-    const outline = pm ? getOutline(pm, book) : [];
+    const outline = outlineOf(storyJSON.content ?? [], book);
     const items = [
       ...evs.map((e) => ({ abs: absDay(book.calendar, e.date), o: e.order, date: e.date, title: e.title || 'Untitled event', desc: e.description })),
       ...outline.filter((s) => book.sectionTimes[s.sid]).map((s) => ({ abs: absDay(book.calendar, book.sectionTimes[s.sid]), o: s.pos, date: book.sectionTimes[s.sid], title: sectionLabel(s), desc: '' })),

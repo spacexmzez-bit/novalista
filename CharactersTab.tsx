@@ -1,3 +1,5 @@
+import { Select } from './Select';
+import { Resizable } from './Resizable';
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, touchBook, uid, type Book, type Character } from './db';
@@ -100,17 +102,15 @@ function CharacterEditor({ c, all, book, onBack, onSelect }: { c: Character; all
 
       <Field label="Role in story"><input dir="auto" value={d.role} placeholder="Protagonist, mentor, antagonist…" onChange={(e) => set({ role: e.target.value })} /></Field>
       <div className="field"><span className="field-label">Characteristic traits</span><TagInput value={d.traits} onChange={(traits) => set({ traits })} placeholder="Angry, passionate, loving…" /></div>
-      <Field label="Visual traits"><textarea dir="auto" rows={3} value={d.visual} onChange={(e) => set({ visual: e.target.value })} /></Field>
-      <Field label="Description / bio"><textarea dir="auto" rows={6} value={d.bio} onChange={(e) => set({ bio: e.target.value })} /></Field>
+      <Field label="Visual traits"><Resizable id="char.visual"><textarea dir="auto" rows={3} value={d.visual} onChange={(e) => set({ visual: e.target.value })} /></Resizable></Field>
+      <Field label="Description / bio"><Resizable id="char.bio"><textarea dir="auto" rows={6} value={d.bio} onChange={(e) => set({ bio: e.target.value })} /></Resizable></Field>
 
       <div className="field">
         <span className="field-label">Social network</span>
         {d.relations.map((r, i) => (
           <div className="rel-edit" key={i}>
-            <select value={r.targetId} onChange={(e) => set({ relations: d.relations.map((x, j) => (j === i ? { ...x, targetId: e.target.value } : x)) })}>
-              <option value="">— Character —</option>
-              {others.map((o) => <option key={o.id} value={o.id}>{o.name || 'Unnamed'}</option>)}
-            </select>
+            <Select label="Character" placeholder="— Character —" value={r.targetId} onChange={(v) => set({ relations: d.relations.map((x, j) => (j === i ? { ...x, targetId: v } : x)) })}
+              options={others.map((o) => ({ value: o.id, label: o.name || 'Unnamed', hint: o.role || undefined }))} />
             <input dir="auto" placeholder="is … (e.g. brother of)" value={r.type} onChange={(e) => set({ relations: d.relations.map((x, j) => (j === i ? { ...x, type: e.target.value } : x)) })} />
             <button className="icon-btn" onClick={() => set({ relations: d.relations.filter((_, j) => j !== i) })} aria-label="Remove">✕</button>
           </div>

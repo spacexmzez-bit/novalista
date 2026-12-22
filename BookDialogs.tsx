@@ -1,8 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, deleteBook, storyDocId, type Book } from './db';
-import { docFromJSON } from './extensions';
-import { getOutline } from './outline';
+import { blocksOf, outlineOf } from './outline';
 import { EXPORT_FORMATS, FULL_TEXT_EXPORT, runExport, type ExportFormat, type ExportOptions } from './exporter';
 import { flushEditor } from './history';
 import { Modal } from './ui';
@@ -10,7 +9,7 @@ import { Modal } from './ui';
 export function ExportDialog({ book, onClose }: { book: Book; onClose: () => void }) {
   const row = useLiveQuery(() => db.docs.get(storyDocId(book.id)), [book.id]);
   const hasCover = useLiveQuery(async () => !!(await db.covers.get(book.id)), [book.id]);
-  const outline = useMemo(() => { const d = docFromJSON(row?.content); return d ? getOutline(d, book) : []; }, [row, book]);
+  const outline = useMemo(() => outlineOf(blocksOf(row?.content), book), [row, book]);
   const [format, setFormat] = useState<ExportFormat>('pdf');
   const [whole, setWhole] = useState(true);
   const [sel, setSel] = useState<Set<string>>(new Set());

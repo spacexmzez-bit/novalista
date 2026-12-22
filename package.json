@@ -1,6 +1,6 @@
 {
   "name": "storybook",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "scripts": {
     "dev": "vite",
     "build": "tsc -p tsconfig.json && vite build",

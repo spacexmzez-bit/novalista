@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { cloneBook, db } from './db';
 import { StoryTab, type Jump } from './StoryTab';
@@ -10,6 +10,7 @@ import { AnalysisTab } from './AnalysisTab';
 import { HistoryTab } from './HistoryTab';
 import { SettingsModal } from './SettingsModal';
 import { SyncDialog } from './SyncDialog';
+import { FindDialog } from './FindDialog';
 import { ImportDialog } from './ImportDialog';
 import { DeleteDialog, ExportDialog } from './BookDialogs';
 import { flushEditor } from './history';
@@ -26,7 +27,7 @@ export const TABS: { id: Tab; label: string }[] = [
   { id: 'history', label: 'History' },
 ];
 
-type Dialog = 'settings' | 'import' | 'export' | 'sync' | 'delete' | null;
+type Dialog = 'settings' | 'import' | 'export' | 'sync' | 'find' | 'delete' | null;
 
 export function BookPage({ bookId, tab, go }: { bookId: string; tab: Tab; go: (hash: string) => void }) {
   const book = useLiveQuery(() => db.books.get(bookId), [bookId], null);
@@ -37,8 +38,21 @@ export function BookPage({ bookId, tab, go }: { bookId: string; tab: Tab; go: (h
   const [focusSid, setFocusSid] = useState<string | null>(null);
   const [suspended, setSuspended] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
+  const [findText, setFindText] = useState('');
   const setTab = (t: Tab) => go(`#/book/${bookId}/${t}`);
   const clearCharSel = useCallback(() => setCharSel(null), []);
+
+  const openFind = useCallback((text: string) => { setFindText(text); setDialog('find'); }, []);
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.code !== 'KeyH' || dialog) return;
+      e.preventDefault();
+      const t = String(window.getSelection() ?? '').trim();
+      openFind(t.length <= 60 && !t.includes('\n') ? t : '');
+    };
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, [dialog, openFind]);
 
   /** Saves and closes open editors, runs fn, then reopens them with fresh data (used by imports and restores). */
   const runExclusive = useCallback(async (fn: () => Promise<void>) => {
@@ -74,7 +88,7 @@ export function BookPage({ bookId, tab, go }: { bookId: string; tab: Tab; go: (h
         {suspended ? <div className="loading">Working…</div> : <>
           {tab === 'story' && <StoryTab book={book} jump={jump}
             onOpenCharacter={(id) => { setCharSel(id); setTab('characters'); }}
-            onOpenDirection={(sid) => { setFocusSid(sid); setTab('direction'); }} />}
+            onOpenDirection={(sid) => { setFocusSid(sid); setTab('direction'); }} onFind={openFind} />}
           {tab === 'characters' && <CharactersTab book={book} selectId={charSel} onSelected={clearCharSel} />}
           {tab === 'direction' && <DirectionTab book={book} focusSid={focusSid} onJump={jumpTo} />}
           {tab === 'timeline' && <TimelineTab book={book} onJump={jumpTo} />}
@@ -85,6 +99,7 @@ export function BookPage({ bookId, tab, go }: { bookId: string; tab: Tab; go: (h
       </main>
       {menu && <Menu anchor={menu} onClose={() => setMenu(null)} items={[
         { label: 'Settings', onClick: () => setDialog('settings') },
+        { label: 'Find & replace…', onClick: () => openFind('') },
         { label: 'Import…', onClick: () => setDialog('import') },
         { label: 'Export…', onClick: () => setDialog('export') },
         { label: 'Sync…', onClick: () => setDialog('sync') },
@@ -93,6 +108,7 @@ export function BookPage({ bookId, tab, go }: { bookId: string; tab: Tab; go: (h
       ]} />}
       {dialog === 'settings' && <SettingsModal book={book} onClose={() => setDialog(null)} onDelete={() => setDialog('delete')} />}
       {dialog === 'import' && <ImportDialog book={book} runExclusive={runExclusive} onClose={() => setDialog(null)} onCreated={(id) => { setDialog(null); go(`#/book/${id}/story`); }} />}
+      {dialog === 'find' && <FindDialog book={book} initial={findText} runExclusive={runExclusive} onClose={() => setDialog(null)} />}
       {dialog === 'sync' && <SyncDialog currentBookId={book.id} runExclusive={runExclusive} onClose={() => setDialog(null)} />}
       {dialog === 'export' && <ExportDialog book={book} onClose={() => setDialog(null)} />}
       {dialog === 'delete' && <DeleteDialog book={book} onClose={() => setDialog(null)} onDeleted={() => { setDialog(null); go('#/'); }} />}

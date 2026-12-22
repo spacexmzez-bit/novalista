@@ -1,8 +1,9 @@
+import { Select } from './Select';
+import { Resizable } from './Resizable';
 import { useEffect, useMemo, useState, type JSX } from 'react';
 import { createBook, db, DEFAULT_CATEGORY, insertBookData, isRTLText, LANGUAGES, storyDocId, BACKUP_FORMAT, type BackupData, type Book } from './db';
 import { appendDocs, docText, fileToDoc, levelsFor, TEXT_EXTENSIONS, type ConvertOptions, type J, type SourceFormat } from './convert';
-import { docFromJSON } from './extensions';
-import { getOutline } from './outline';
+import { blocksOf, outlineOf } from './outline';
 import { replaceStory } from './history';
 import { applyPlan, buildPlan, buildPrompt, parseLoose, planCount, prepareStory, type CardPlan, type Ctx, type Mode, type Plan } from './jsonImport';
 import { formatDate } from './calendar';
@@ -66,10 +67,9 @@ function FileImport({ book, onClose, onCreated, runExclusive }: { book: Book | n
 
   const stats = useMemo(() => {
     if (!res) return null;
-    const pm = docFromJSON(res.doc);
     const text = docText(res.doc);
     const fake = { ...(book ?? {}), roles: book?.roles ?? { 1: 'part', 2: 'chapter', 3: 'scene', 4: 'none', 5: 'none', 6: 'none' }, bodyLevel: book?.bodyLevel ?? 4 } as Book;
-    return { words: (text.match(/[\p{L}\p{N}]+/gu) ?? []).length, sections: pm ? getOutline(pm, fake).length : 0, preview: text.slice(0, 400) };
+    return { words: (text.match(/[\p{L}\p{N}]+/gu) ?? []).length, sections: outlineOf(blocksOf(res.doc), fake).length, preview: text.slice(0, 400) };
   }, [res, book]);
 
   const go = async () => {
@@ -100,13 +100,9 @@ function FileImport({ book, onClose, onCreated, runExclusive }: { book: Book | n
       {file && <>
         <div className="grid2">
           <Field label="Read as">
-            <select value={opts.format} onChange={(e) => setOpts({ ...opts, format: e.target.value as SourceFormat })}>
-              <option value="auto">Automatic (by file type)</option>
-              <option value="text">Plain text</option>
-              <option value="markdown">Markdown</option>
-              <option value="html">HTML</option>
-              <option value="docx">Word (.docx)</option>
-            </select>
+            <Select label="Read as" value={opts.format} onChange={(v) => setOpts({ ...opts, format: v as SourceFormat })} options={[
+              { value: 'auto', label: 'Automatic', hint: 'by file type' }, { value: 'text', label: 'Plain text' }, { value: 'markdown', label: 'Markdown' },
+              { value: 'html', label: 'HTML' }, { value: 'docx', label: 'Word (.docx)' }]} />
           </Field>
           <div className="field">
             <span className="field-label">Options</span>
@@ -133,8 +129,8 @@ function FileImport({ book, onClose, onCreated, runExclusive }: { book: Book | n
           <div className="grid2">
             <Field label="Title"><input dir="auto" value={title} onChange={(e) => setTitle(e.target.value)} /></Field>
             <Field label="Category"><CategoryInput value={category} onChange={setCategory} options={categories} /></Field>
-            <Field label="Story language"><select value={lang} onChange={(e) => setLang(e.target.value)}>{LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}</select></Field>
-            <Field label="Calendar"><select value={cal} onChange={(e) => setCal(e.target.value as 'gregorian' | 'custom')}><option value="gregorian">Gregorian</option><option value="custom">Custom (fictional)</option></select></Field>
+            <Field label="Story language"><Select label="Story language" value={lang} onChange={setLang} options={LANGUAGES.map((l) => ({ value: l.code, label: l.name }))} /></Field>
+            <Field label="Calendar"><Select label="Calendar" value={cal} onChange={(v) => setCal(v as 'gregorian' | 'custom')} options={[{ value: 'gregorian', label: 'Gregorian' }, { value: 'custom', label: 'Custom (fictional)' }]} /></Field>
           </div>
         )}
         <div className="modal-actions">
@@ -197,10 +193,10 @@ function JsonImport({ book, onClose, runExclusive }: { book: Book; onClose: () =
 
   const loadCtx = async (): Promise<Ctx> => {
     const b = (await db.books.get(book.id))!;
-    const doc = docFromJSON((await db.docs.get(storyDocId(book.id)))?.content);
+    const doc = (await db.docs.get(storyDocId(book.id)))?.content;
     const c: Ctx = {
       book: b,
-      outline: doc ? getOutline(doc, b) : [],
+      outline: outlineOf(blocksOf(doc), b),
       chars: await db.characters.where('bookId').equals(book.id).toArray(),
       events: await db.events.where('bookId').equals(book.id).toArray(),
       cards: await db.infoCards.where('bookId').equals(book.id).toArray(),
@@ -237,9 +233,8 @@ function JsonImport({ book, onClose, runExclusive }: { book: Book; onClose: () =
   };
 
   const modeSel = (p: { mode: Mode }, disabled = false) => (
-    <select className="mode-sel" value={p.mode} disabled={disabled} onChange={(e) => { p.mode = e.target.value as Mode; rerender(); }}>
-      <option value="merge">Merge</option><option value="replace">Replace</option><option value="skip">Skip</option>
-    </select>
+    <Select className="mode-sel" label="What to do" value={p.mode} disabled={disabled} onChange={(v) => { p.mode = v as Mode; rerender(); }}
+      options={[{ value: 'merge', label: 'Merge' }, { value: 'replace', label: 'Replace' }, { value: 'skip', label: 'Skip' }]} />
   );
   const cardRows = (items: CardPlan[], depth: number): JSX.Element[] => items.flatMap((c) => [
     <li key={c.key} style={{ paddingInlineStart: depth * 16 }}>
@@ -262,7 +257,7 @@ function JsonImport({ book, onClose, runExclusive }: { book: Book; onClose: () =
         </div>
         {copied && <p className="ok small">{copied}</p>}
       </div>
-      <textarea className="mono" rows={8} dir="auto" placeholder="Paste JSON here (code fences are fine)…" value={text} onChange={(e) => { setText(e.target.value); setPlan(null); }} />
+      <Resizable id="import.json"><textarea className="mono" rows={8} dir="auto" placeholder="Paste JSON here (code fences are fine)…" value={text} onChange={(e) => { setText(e.target.value); setPlan(null); }} /></Resizable>
       <div className="row wrap">
         <label className="btn ghost file-btn">Open file…<input type="file" accept=".json,.txt,.md,application/json,text/*" onChange={async (e) => { const f = e.target.files?.[0]; if (f) { const t = await f.text(); setText(t); check(t); } }} /></label>
         <span className="grow" />

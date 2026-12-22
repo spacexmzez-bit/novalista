@@ -1,3 +1,5 @@
+import { Select } from './Select';
+import { Resizable } from './Resizable';
 import { Fragment, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, touchBook, uid, type Book, type SDate, type TimelineEvent } from './db';
@@ -129,12 +131,10 @@ function EventModal({ book, ev, outline, isNew, onClose }: { book: Book; ev: Tim
         <button className="btn primary" disabled={!date} onClick={save}>Save</button></>}>
       <Field label="Title"><input dir="auto" autoFocus value={d.title} onChange={(e) => setD({ ...d, title: e.target.value })} /></Field>
       <div className="field"><span className="field-label">Date</span><DateInput cal={book.calendar} value={ev.date} onChange={setDate} /></div>
-      <Field label="Description"><textarea dir="auto" rows={4} value={d.description} onChange={(e) => setD({ ...d, description: e.target.value })} /></Field>
+      <Field label="Description"><Resizable id="event.description"><textarea dir="auto" rows={4} value={d.description} onChange={(e) => setD({ ...d, description: e.target.value })} /></Resizable></Field>
       <Field label="Connected section (optional)">
-        <select value={d.linkedSid ?? ''} onChange={(e) => setD({ ...d, linkedSid: e.target.value || null })}>
-          <option value="">— None —</option>
-          {outline.map((s) => <option key={s.sid} value={s.sid}>{'\u00a0'.repeat(s.depth * 3)}{sectionLabel(s)}</option>)}
-        </select>
+        <Select label="Connected section" value={d.linkedSid ?? ''} onChange={(v) => setD({ ...d, linkedSid: v || null })}
+          options={[{ value: '', label: '— None —' }, ...outline.map((s) => ({ value: s.sid, label: sectionLabel(s), depth: s.depth }))]} />
       </Field>
       <div className="color-row">
         {COLORS.map((col) => <button key={col} className={'swatch' + (d.color === col ? ' on' : '')} style={{ background: col }} onClick={() => setD({ ...d, color: col })} aria-label={`Color ${col}`} />)}

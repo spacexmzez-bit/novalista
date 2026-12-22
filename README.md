@@ -11,7 +11,7 @@ Storybook is an app for writing novels and stories. Each story lives in its own 
 
 The app runs in the browser, can be installed on phones and computers, and works offline. Everything is saved on the device you use. Storybooks can be copied between your devices with manual sync to your own Cloudflare server (see [Sync](#18-sync-between-devices)).
 
-Version **0.5.0**.
+Version **0.6.0**.
 
 ---
 
@@ -74,10 +74,15 @@ The library is the home screen. It lists every storybook on this device, with th
 - **Header**:
   - **‹** returns to the library.
   - The title is in the middle.
-  - **⋯** opens the storybook menu: *Settings*, *Import…*, *Export…*, *Clone storybook* and *Delete storybook…*.
+  - **⋯** opens the storybook menu: *Settings*, *Find & replace…*, *Import…*, *Export…*, *Clone storybook* and *Delete storybook…*.
 - **Tabs**: Story, Characters, Direction, Timeline, General info, Analysis and History.
 - **Address**: every tab has its own address (for example `#/book/<id>/timeline`). Reloading the page or using the browser's back button keeps you where you were.
-- **Saving**: everything saves automatically within about half a second of your last change. There is no Save button except in dialogs.
+- **Saving**: everything saves automatically within about half a second of your last change. There is no Save button except in dialogs. In very long books it can take about a second and a half.
+- **Dropdowns** are the app's own. Long lists have a filter box; ↑ ↓ and Enter work, and Esc closes only the list.
+- **Resizing text fields**: every multi-line field (character traits and bio, event description, general info text, the JSON box) has a bar at its bottom edge.
+  - Drag it up or down with the mouse or a finger. With the bar focused, ↑ and ↓ also work.
+  - Double-click or double-tap it to fit the whole text, and again to go back to normal.
+  - Heights are remembered on this device.
 
 ---
 
@@ -92,14 +97,35 @@ This is where the story itself is written.
 | *I* | Italic (Ctrl/Cmd+I) |
 | **❝ Quotation** | Marks character speech (Ctrl/Cmd+Shift+Q). See below. |
 | Align left, center, right, justify | Text alignment of the paragraph or heading. |
+| **❝ auto** | Auto quotation on or off. See below. |
 | Bullet list, numbered list | Lists. Press Tab or Shift+Tab inside a list to nest or un-nest. |
 | Undo, redo | Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z |
 | 🕒 Set time | Gives a time to the selection, paragraph, scene, chapter or part. See [Time](#time). |
 | 🔗 Restore links | Re-links character names inside the selected text. See [Characters](#5-characters-tab). |
+| Person with + | [Quick character](#quick-character) from the selected name. |
+| Magnifier | [Find & replace](#find--replace-and-misspelling-finder) (Ctrl/Cmd+H). |
 
 - **Quotation (speech)**: text marked as Quotation automatically gets quote marks (“ ” in left-to-right books, « » in right-to-left books), is slightly dimmed, and sits a little higher than normal text. The quote marks are only displayed, so the stored text stays clean. Exports insert real quote characters.
+  - **To remove it**, select the sentence and press ❝. Spaces selected at the ends don't matter.
+- **Auto quotation** (**❝ auto**): while it is on, text you type between two quotation marks in the same paragraph becomes a Quotation, and the marks you typed are removed.
+  - It accepts `" "`, `“ ”`, `« »` and `„`.
+  - Only marks typed while it is on count. Text that was already there, pasted text and imports are never changed.
+  - Undo (Ctrl/Cmd+Z) brings your typed marks back. The button's state is remembered on this device.
 - **Scene break**: type `---` at the start of an empty line to insert a ⁂ separator.
 - **Body size**: normal paragraphs use the size of the heading level chosen as *body* in Settings (H4 by default).
+
+### Sections: one at a time
+Long books stay fast because the Story tab opens only one section, normally one chapter.
+
+- **Section dropdown** (above the page): all sections in story order, grouped under their part, with word counts and a filter box.
+- **˄ ˅** next to it, and **Previous / Next** at the end of the page, move between neighbouring sections.
+- The app remembers the section you had open.
+- **Where it splits**: at chapters. A story without chapters is split at its parts, and without those at its scenes. Change this in Settings → *Open the story by*.
+  - Text before the first heading is called *Beginning*.
+  - A part title with no text of its own opens together with the part's first chapter.
+  - A section over about 19,500 words is opened in pieces of up to 15,000 words ("· 1/3"). This also covers a story with no headings.
+- **A new chapter heading** typed in the open section becomes its own section when you pick it in the dropdown or switch sections. A very large paste is split at once.
+- **Good to know**: undo works within the open section and starts fresh when you switch. The browser's own search (Ctrl+F) sees only the open section; use [Find & replace](#find--replace-and-misspelling-finder) for the whole storybook.
 
 ### Parts, chapters and the book sorter
 In [Settings](#11-storybook-settings) you give each heading level a role: **Part**, **Chapter**, **Scene / sub-part**, or *Styled text only*. The defaults are H1 = part, H2 = chapter and H3 = scene.
@@ -109,7 +135,7 @@ In [Settings](#11-storybook-settings) you give each heading level a role: **Part
 - The **book sorter** is the side panel. On phones it opens with ☰.
   - It lists every part, chapter and scene, indented by level and numbered. Chapters are numbered through the whole book, and scenes restart in each chapter.
   - Each entry shows its word count and its time, if it has one.
-  - Tap an entry to jump to it.
+  - Tap an entry to jump to it. Its section opens if needed.
   - The entry you are currently in is highlighted.
   - A small number badge shows how many [Direction](#6-direction-tab) notes are connected to that section. Tap it to open them.
   - 🕒 next to an entry sets that section's time.
@@ -130,6 +156,36 @@ Names and alternative names of your characters are detected while you type and s
 - **Limitations**:
   - Diacritics and different alef forms (أ / ا / إ) count as different spellings. Add them as alternative names.
   - Detection only marks text on screen and never changes your story text.
+
+### Quick character
+Select a name in the story. Press **+ Character** under the selection, or the person button in the toolbar.
+- The name is filled in. Role, alternative names and color are optional.
+- **Create** keeps you in the story, and the name is linked immediately. **Create & open** goes to the full character.
+- If the name already belongs to a character, the app offers to open that character instead of making a duplicate.
+- It works for a selection of up to 60 characters on one line.
+
+### Find & replace, and misspelling finder
+Open it with **Ctrl/Cmd+H**, the magnifier in the toolbar, or **⋯ → Find & replace…**. It works from every tab and always covers only the open storybook. **Search in** limits it to the story, direction notes, characters, timeline, general info or the title.
+
+**Replace a word**
+- Options:
+  - *Whole word*
+  - *Also after و ف ب ل ك* (Arabic books): finds وأحمد too and keeps the attached letter
+  - *Match case*
+  - *Keep capital letters*: "Bright" stays capitalised, "BRIGHT" stays in capitals
+- Leave *Replace with* empty to delete the word.
+- Every match is listed with its surroundings and its place. Untick the ones to leave alone.
+- Words that are partly bold or italic are found as well.
+
+**Misspelling finder**
+- Write the correct word and choose how many characters may differ (0 to 6). A changed, missing or extra letter counts as 1.
+- **Swapped characters** also finds words where exactly two letters traded places, next to each other or not.
+- Example for *Bright* with 3: Birght (swapped), broght (1), vrighy (2), btifjt (3).
+- Each spelling is listed once with how often it appears. **Where?** shows the places. Tick the wrong ones; nothing is ticked at first, because real words can be similar too ("Night" is 2 characters from "Bright").
+- In Arabic, a word with attached letters (بالبحر) counts as different from the plain word, so check before ticking.
+- At most 500 spellings are listed, closest first.
+
+**Replacing** asks for confirmation with the number of matches per place. Afterwards **Undo** puts everything back, as long as the window stays open. Changes to the story text are also saved in [History](#10-history-tab) and can be restored from there later. Changes to characters, events, cards and direction notes can only be undone with that button.
 
 ### Time
 - The **time chip** under the toolbar shows the story time where the cursor is, and where that time comes from. The app looks in this order:
@@ -203,18 +259,22 @@ Details:
 ## 8. General info tab
 Nested cards for world information, such as countries, institutions, administrative structures, magic systems or history.
 
-- **+ Card** creates a top-level card.
-- **+ Nested card** creates a card inside the selected one, with no limit on depth.
-- Each card has a **title** and **rich text** (bold, italic, alignment, lists and sizes).
-- **Organizing**:
-  - **↑ / ↓** move a card among its siblings.
-  - **In ⇥** nests a card under the card above it.
-  - **⇤ Out** moves a card up one level.
-- **Navigating**:
-  - The tree on the left can be collapsed and expanded (▸ / ▾) and shows how many cards each one holds.
-  - A breadcrumb path is shown at the top of the open card.
-  - The open card's nested cards are listed at its bottom.
-- **Delete** removes the card and every card nested inside it, after asking.
+- **The tree** (left, or the first screen on phones) shows every card as a row:
+  - Each top-level card has its own color, and all cards inside it carry that color.
+  - The arrow opens and closes a card. The number shows how many cards are directly inside it.
+  - **+** on a row adds a card inside it. **⋯** opens its menu.
+  - **Expand all / Collapse all**. The app remembers what is open and which card you were on.
+  - Keyboard: ↑ ↓ move, → ← open, close and step in or out (mirrored in right-to-left books), Enter opens the card.
+- **Search** looks in titles and card text, and shows each result with the cards it sits in.
+- **The open card** shows:
+  - the path to it at the top; tap any step to go there, or *All cards* for the overview
+  - ˄ ˅ for the previous and next card on the same level
+  - its title
+  - **Cards inside**, with a preview of each and a button to add one
+  - its rich text (bold, italic, alignment, lists and sizes)
+- **Card menu (⋯)**: add a card inside, add a card after this, **Move to…** (pick any card or the top level; everything inside moves along), move up, move down, delete.
+- **On phones**, tapping a card opens it full screen, and ‹ goes to the card it sits in.
+- **Delete** removes the card and every card inside it, after asking.
 
 ---
 
@@ -253,7 +313,7 @@ History records every editing session of the **story text**.
 - **Editing session**: a session starts when you type and ends after **90 seconds without any change**, or when you leave the Story tab, switch apps or close the app. Each session saves a version.
 - **What a log entry shows**:
   - time
-  - type: *Editing session*, *Import*, *Restored* or *History started*
+  - type: *Editing session*, *Import*, *Find & replace*, *Restored* or *History started*
   - words added and removed (counted by comparing the changed paragraphs)
   - total words
   - which parts and chapters changed
@@ -275,13 +335,14 @@ Open it from **⋯ → Settings**.
 **General**:
 - **Cover**: add, change or remove an image. It is resized (at most 600×900) and compressed automatically.
 - **Title**.
-- **Category**: type a new one or pick an existing one from the suggestions.
+- **Category**: type a new one or tap one of the existing ones under the box.
 - **Created**: the creation date and time, read-only.
 - **Story language** (with an *Other…* option for any language code) and **direction** (left-to-right or right-to-left).
 
 **Font sizes & structure**:
 - **Body text size**: which heading size normal paragraphs use (H1 32px … H6 13px).
 - **Role for each heading level**: Part, Chapter, Scene / sub-part, or Styled text only. The body level is never a separator.
+- **Open the story by**: Automatic, Part, Chapter, Scene / sub-part, or the whole story at once (slow for long books). See [Sections](#sections-one-at-a-time).
 
 **Calendar & timeline**:
 - **Calendar**: Gregorian or Custom.
@@ -535,6 +596,8 @@ Removes only the server copy after a second click. The copy on your devices stay
 | Ctrl/Cmd + I | Italic |
 | Ctrl/Cmd + Shift + Q | Quotation |
 | Ctrl/Cmd + Z / Shift + Z | Undo / redo |
+| Ctrl/Cmd + H | Find & replace |
+| ↑ ↓ → ← (in the General info tree) | Move, open, close |
 | Tab / Shift + Tab (in a list) | Nest / un-nest list item |
 | `---` on an empty line | Scene break |
 | Enter or `,` in a name or trait box | Add it and keep typing |
@@ -573,6 +636,10 @@ The build uses relative paths and hash routing, so any repo name or sub-path wor
 | `App.tsx` | Routing and library (categories, covers, install, create) |
 | `BookPage.tsx` | Storybook shell: header menu, tabs, dialogs, safe reload after imports |
 | `StoryTab.tsx` | Story editor, book sorter, time chip, character popover, editing sessions |
+| `sections.ts` | Splits the story into separately opened sections |
+| `FindDialog.tsx`, `search.ts` | Find & replace and misspelling finder: window and engine |
+| `QuickCharacter.tsx` | Character from the selected name |
+| `Select.tsx`, `Resizable.tsx` | The app's own dropdown, the resize bar |
 | `CharactersTab.tsx`, `CharacterCard.tsx` | Characters and their cards |
 | `DirectionTab.tsx`, `TimelineTab.tsx`, `InfoTab.tsx` | The other content tabs |
 | `AnalysisTab.tsx`, `analysis.ts` | Statistics |
@@ -593,7 +660,7 @@ The build uses relative paths and hash routing, so any repo name or sub-path wor
 ### Data model (IndexedDB `storybook-db`, version 3)
 | Table | Holds |
 |---|---|
-| `books` | Title, category, language, direction, body level, heading roles, calendar, gap threshold, section times, dates |
+| `books` | Title, category, language, direction, body level, heading roles, how the story is opened, calendar, gap threshold, section times, dates |
 | `docs` | Story and direction documents (Tiptap JSON), one row each per book |
 | `characters`, `events`, `infoCards` | Tab data |
 | `covers` | Cover image (JPEG data URL) per book |

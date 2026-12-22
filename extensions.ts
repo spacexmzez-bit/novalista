@@ -3,9 +3,9 @@ import StarterKit from '@tiptap/starter-kit';
 import Heading from '@tiptap/extension-heading';
 import Paragraph from '@tiptap/extension-paragraph';
 import TextAlign from '@tiptap/extension-text-align';
-import { Plugin, PluginKey, type Transaction } from '@tiptap/pm/state';
+import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
-import { AddMarkStep, RemoveMarkStep } from '@tiptap/pm/transform';
+import { AddMarkStep, RemoveMarkStep, ReplaceStep } from '@tiptap/pm/transform';
 import type { Node as PMNode, MarkType } from '@tiptap/pm/model';
 import { uid } from './db';
 
@@ -16,12 +16,37 @@ declare module '@tiptap/core' {
 }
 
 /* ---------- Quotation (character speech) ---------- */
+/** The selection without the spaces at its ends, so selecting "sentence + space" still counts as the sentence. */
+function trimmedSelection(state: EditorState): { from: number; to: number } | null {
+  const { from, to, empty } = state.selection;
+  if (empty) return null;
+  const t = state.doc.textBetween(from, to, '\n', '\ufffc');
+  const a = t.length - t.trimStart().length, b = t.length - t.trimEnd().length;
+  return a + b < t.length && !t.includes('\n') ? { from: from + a, to: to - b } : { from, to };
+}
+/** Is all text of the selection in Quotation style? */
+export function quoteActive(state: EditorState): boolean {
+  const type = state.schema.marks.quote;
+  const r = trimmedSelection(state);
+  if (!r) return !!type.isInSet(state.storedMarks ?? state.selection.$from.marks());
+  let any = false, all = true;
+  state.doc.nodesBetween(r.from, r.to, (n) => { if (n.isText && n.text!.trim()) { any = true; if (!type.isInSet(n.marks)) all = false; } });
+  return any && all;
+}
+
 export const Quote = Mark.create({
   name: 'quote',
   parseHTML: () => [{ tag: 'span[data-quote]' }],
   renderHTML: ({ HTMLAttributes }) => ['span', mergeAttributes(HTMLAttributes, { 'data-quote': '', class: 'q' }), 0],
   addCommands() {
-    return { toggleQuote: () => ({ commands }) => commands.toggleMark(this.name) };
+    return {
+      toggleQuote: () => ({ state, tr, dispatch, commands }) => {
+        const r = trimmedSelection(state);
+        if (!r) return commands.toggleMark(this.name);
+        if (dispatch) { if (quoteActive(state)) tr.removeMark(r.from, r.to, this.type); else tr.addMark(r.from, r.to, this.type.create()); }
+        return true;
+      },
+    };
   },
   addKeyboardShortcuts() {
     return { 'Mod-Shift-q': () => this.editor.commands.toggleQuote() };
@@ -56,7 +81,11 @@ export const TimeTag = Mark.create({
 });
 
 /* ---------- Headings with stable ids ---------- */
-export const SidHeading = Heading.extend({
+export const SidHeading = Heading.extend<{ levels: (1 | 2 | 3 | 4 | 5 | 6)[]; HTMLAttributes: Record<string, any>; sidTaken: (sid: string) => boolean }>({
+  addOptions() {
+    // sidTaken: does another section of the story (not open in this editor) already use this id?
+    return { ...(this.parent?.() as any), sidTaken: () => false };
+  },
   addAttributes() {
     return {
       ...this.parent?.(),
@@ -68,6 +97,7 @@ export const SidHeading = Heading.extend({
     };
   },
   addProseMirrorPlugins() {
+    const { sidTaken } = this.options;
     return [
       new Plugin({
         key: new PluginKey('headingSid'),
@@ -78,7 +108,7 @@ export const SidHeading = Heading.extend({
           state.doc.forEach((node, pos) => {
             if (node.type.name !== 'heading') return;
             let sid = node.attrs.sid as string | null;
-            if (!sid || seen.has(sid)) {
+            if (!sid || seen.has(sid) || sidTaken(sid)) {
               sid = uid();
               tr = tr ?? state.tr;
               tr.setNodeMarkup(pos, undefined, { ...node.attrs, sid });
@@ -108,7 +138,7 @@ export const LinkParagraph = Paragraph.extend({
 });
 
 /** Extensions that define the document schema (shared by every editor). */
-export function baseExtensions(): AnyExtension[] {
+export function baseExtensions(opts: { sidTaken?: (sid: string) => boolean } = {}): AnyExtension[] {
   return [
     StarterKit.configure({
       heading: false,
@@ -120,7 +150,7 @@ export function baseExtensions(): AnyExtension[] {
       underline: false,
       strike: false,
     }),
-    SidHeading.configure({ levels: [1, 2, 3, 4, 5, 6] }),
+    SidHeading.configure({ levels: [1, 2, 3, 4, 5, 6], ...(opts.sidTaken ? { sidTaken: opts.sidTaken } : {}) }),
     LinkParagraph,
     TextAlign.configure({ types: ['heading', 'paragraph'] }),
     Quote,
@@ -329,6 +359,74 @@ export const DirectionChips = Extension.create<DirChipOptions>({
             });
             return DecorationSet.create(state.doc, decos);
           },
+        },
+      }),
+    ];
+  },
+});
+
+/* ---------- Auto quotation: two typed quotation marks become Quotation style ---------- */
+const QUOTE_CHARS = /["\u201c\u201d\u201e\u00ab\u00bb]/;
+export const autoQuoteKey = new PluginKey<{ open: number | null }>('autoQuote');
+
+/** Positions (in the new document) of quotation marks the user just typed. Pasted, dropped, undone or loaded text is ignored. */
+function typedQuotes(trs: readonly Transaction[], doc: PMNode): number[] {
+  const res: number[] = [];
+  trs.forEach((tr, k) => {
+    if (!tr.docChanged || tr.getMeta('paste') || tr.getMeta('uiEvent') || tr.getMeta('history$') || tr.getMeta('preventUpdate') !== undefined || tr.getMeta(autoQuoteKey)) return;
+    tr.steps.forEach((step, i) => {
+      if (!(step instanceof ReplaceStep) || step.slice.size === 0 || step.slice.size > 60 || step.slice.openStart || step.slice.openEnd) return;
+      let text = '';
+      step.slice.content.forEach((n) => { text += n.isText ? n.text! : '\ufffc'; });
+      // typing on some phones replaces the whole word, so the mark may come together with letters
+      if ((text.match(new RegExp(QUOTE_CHARS, 'g')) ?? []).length !== 1) return;
+      const old = tr.docs[i].textBetween(step.from, step.to, '\n', '\ufffc');
+      if (QUOTE_CHARS.test(old)) return;
+      let pos = step.from + text.search(QUOTE_CHARS);
+      pos = tr.mapping.slice(i + 1).map(pos, 1);
+      for (let j = k + 1; j < trs.length; j++) pos = trs[j].mapping.map(pos, 1);
+      if (pos < doc.content.size && QUOTE_CHARS.test(doc.textBetween(pos, pos + 1, '\n', '\ufffc'))) res.push(pos);
+    });
+  });
+  return res;
+}
+
+export const AutoQuote = Extension.create<{ enabled: () => boolean }>({
+  name: 'autoQuote',
+  addOptions() {
+    return { enabled: () => false };
+  },
+  addProseMirrorPlugins() {
+    const opts = this.options;
+    return [
+      new Plugin<{ open: number | null }>({
+        key: autoQuoteKey,
+        state: {
+          init: () => ({ open: null }),
+          apply(tr, v) {
+            const m = tr.getMeta(autoQuoteKey) as { open: number | null } | undefined;
+            if (m) return m;
+            if (v.open === null || !tr.docChanged) return v;
+            const r = tr.mapping.mapResult(v.open, 1);
+            return { open: r.deletedAfter ? null : r.pos };
+          },
+        },
+        appendTransaction(trs, _old, state) {
+          if (!opts.enabled()) return null;
+          const typed = typedQuotes(trs, state.doc);
+          if (typed.length !== 1) return null;
+          const close = typed[0];
+          const open = autoQuoteKey.getState(state)?.open ?? null;
+          const $close = state.doc.resolve(close);
+          const pair = open !== null && open < close && state.doc.resolve(open).sameParent($close)
+            && QUOTE_CHARS.test(state.doc.textBetween(open, open + 1, '\n', '\ufffc'))
+            && state.doc.textBetween(open + 1, close, '\n', '\ufffc').trim() !== '';
+          if (!pair) return state.tr.setMeta(autoQuoteKey, { open: close });
+          const type = state.schema.marks.quote;
+          const atEnd = state.selection.empty && state.selection.from === close + 1;
+          const tr = state.tr.delete(close, close + 1).delete(open!, open! + 1).addMark(open!, close - 1, type.create()).setMeta(autoQuoteKey, { open: null });
+          if (atEnd) { tr.setSelection(TextSelection.create(tr.doc, close - 1)); tr.setStoredMarks(tr.selection.$from.marks().filter((m) => m.type !== type)); }
+          return tr;
         },
       }),
     ];

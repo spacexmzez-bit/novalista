@@ -1,14 +1,15 @@
+import { Select } from './Select';
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { db, DEFAULT_CATEGORY, LANGUAGES, RTL_LANGS, type Book, type Level, type Role } from './db';
+import { db, DEFAULT_CATEGORY, LANGUAGES, RTL_LANGS, type Book, type Level, type Role, type SplitBy } from './db';
 import { Field, Modal } from './ui';
 import { useCategories } from './ImportDialog';
 
 export function CategoryInput({ value, onChange, options }: { value: string; onChange: (v: string) => void; options: string[] }) {
   return (
     <>
-      <input dir="auto" list="sb-categories" value={value} placeholder={DEFAULT_CATEGORY} onChange={(e) => onChange(e.target.value)} />
-      <datalist id="sb-categories">{options.map((c) => <option key={c} value={c} />)}</datalist>
+      <input className="cat-input" dir="auto" value={value} placeholder={DEFAULT_CATEGORY} onChange={(e) => onChange(e.target.value)} />
+      {options.some((c) => c !== value) && <span className="cat-picks">{options.filter((c) => c !== value).map((c) => <button key={c} type="button" className="chip" dir="auto" onClick={(e) => { e.preventDefault(); onChange(c); }}>{c}</button>)}</span>}
     </>
   );
 }
@@ -75,51 +76,43 @@ export function SettingsModal({ book, onClose, onDelete }: { book: Book; onClose
       </div>
       <div className="grid2">
         <Field label="Story language" hint="Sets writing direction, spellcheck and name detection rules.">
-          <select value={knownLang ? d.language : '__other'} onChange={(e) => {
-            const code = e.target.value === '__other' ? 'xx' : e.target.value;
+          <Select label="Story language" value={knownLang ? d.language : '__other'} onChange={(v) => {
+            const code = v === '__other' ? 'xx' : v;
             set({ language: code, dir: RTL_LANGS.includes(code) ? 'rtl' : 'ltr' });
-          }}>
-            {LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}
-            <option value="__other">Other…</option>
-          </select>
+          }} options={[...LANGUAGES.map((l) => ({ value: l.code, label: l.name })), { value: '__other', label: 'Other…' }]} />
         </Field>
         <Field label="Direction">
-          <select value={d.dir} onChange={(e) => set({ dir: e.target.value as Book['dir'] })}>
-            <option value="ltr">Left to right</option><option value="rtl">Right to left</option>
-          </select>
+          <Select label="Direction" value={d.dir} onChange={(v) => set({ dir: v as Book['dir'] })} options={[{ value: 'ltr', label: 'Left to right' }, { value: 'rtl', label: 'Right to left' }]} />
         </Field>
       </div>
       {!knownLang && <Field label="Language code (BCP-47)"><input value={d.language} onChange={(e) => set({ language: e.target.value.trim() })} /></Field>}
 
       <h4 className="section-title">Font sizes & structure</h4>
       <Field label="Body text size" hint="Normal paragraphs use this heading's size. This level can't split the story.">
-        <select value={d.bodyLevel} onChange={(e) => set({ bodyLevel: Number(e.target.value) as Level })}>
-          {([1, 2, 3, 4, 5, 6] as Level[]).map((l) => <option key={l} value={l}>H{l} ({SIZES[l]})</option>)}
-        </select>
+        <Select label="Body text size" value={String(d.bodyLevel)} onChange={(v) => set({ bodyLevel: Number(v) as Level })} options={([1, 2, 3, 4, 5, 6] as Level[]).map((l) => ({ value: String(l), label: `H${l}`, hint: SIZES[l] }))} />
       </Field>
       <div className="roles">
         {([1, 2, 3, 4, 5, 6] as Level[]).map((l) => (
           <div key={l} className="role-row">
             <span className={`role-sample h${l}`}>H{l}</span>
             {l === d.bodyLevel ? <span className="muted small">Body — not a separator</span> : (
-              <select value={d.roles[l]} onChange={(e) => set({ roles: { ...d.roles, [l]: e.target.value as Role } })}>
-                <option value="none">Styled text only</option>
-                <option value="part">Part</option>
-                <option value="chapter">Chapter</option>
-                <option value="scene">Scene / sub-part</option>
-              </select>
+              <Select label={`H${l} role`} value={d.roles[l]} onChange={(v) => set({ roles: { ...d.roles, [l]: v as Role } })} options={[
+                { value: 'none', label: 'Styled text only' }, { value: 'part', label: 'Part' }, { value: 'chapter', label: 'Chapter' }, { value: 'scene', label: 'Scene / sub-part' }]} />
             )}
           </div>
         ))}
       </div>
       <p className="muted small">A section runs from its heading to the next heading of the same or a bigger role (scene &lt; chapter &lt; part).</p>
+      <Field label="Open the story by" hint="The Story tab opens one section at a time, which keeps long books fast. Switch sections from the dropdown above the page.">
+        <Select label="Open the story by" value={d.splitBy ?? 'auto'} onChange={(v) => set({ splitBy: v as SplitBy })} options={[
+          { value: 'auto', label: 'Automatic', hint: 'chapters if there are any' }, { value: 'part', label: 'Part' }, { value: 'chapter', label: 'Chapter' },
+          { value: 'scene', label: 'Scene / sub-part' }, { value: 'off', label: 'Whole story at once', hint: 'slow for long books' }]} />
+      </Field>
 
       <h4 className="section-title">Calendar & timeline</h4>
       <div className="grid2">
         <Field label="Calendar">
-          <select value={d.calendar.type} onChange={(e) => set({ calendar: { ...d.calendar, type: e.target.value as 'gregorian' | 'custom' } })}>
-            <option value="gregorian">Gregorian</option><option value="custom">Custom</option>
-          </select>
+          <Select label="Calendar" value={d.calendar.type} onChange={(v) => set({ calendar: { ...d.calendar, type: v as 'gregorian' | 'custom' } })} options={[{ value: 'gregorian', label: 'Gregorian' }, { value: 'custom', label: 'Custom' }]} />
         </Field>
         <Field label="Era label (optional)"><input dir="auto" placeholder="e.g. AE, BC" value={d.calendar.era} onChange={(e) => set({ calendar: { ...d.calendar, era: e.target.value } })} /></Field>
       </div>

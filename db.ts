@@ -13,6 +13,9 @@ export interface CalendarDef {
   era: string;           // label appended to years, e.g. "AE"
 }
 
+/** Where the Story tab splits the text into separately opened sections. */
+export type SplitBy = 'auto' | 'part' | 'chapter' | 'scene' | 'off';
+
 export interface Book {
   id: string;
   title: string;
@@ -24,6 +27,7 @@ export interface Book {
   calendar: CalendarDef;
   gapFactor: number;       // dashed timeline gap when gap > gapFactor × median gap
   sectionTimes: Record<string, SDate>; // heading sid -> time
+  splitBy?: SplitBy;       // missing = 'auto'
   createdAt: number;
   updatedAt: number;
 }
@@ -64,7 +68,7 @@ export interface Cover { bookId: string; data: string; updatedAt: number } // da
 /** A stored top-level block (paragraph, heading, list…) of a story version, shared by every snapshot that contains it. */
 export interface Block { id: string; bookId: string; json: unknown; text: string }
 
-export type SnapKind = 'baseline' | 'session' | 'restore' | 'import';
+export type SnapKind = 'baseline' | 'session' | 'restore' | 'import' | 'replace';
 export interface Snapshot {
   id: string;
   bookId: string;
@@ -284,6 +288,7 @@ export function defaultsFor(b: Partial<Book>): Book {
     calendar: b.calendar ?? { type: 'gregorian', months: defaultCustomMonths(), era: '' },
     gapFactor: b.gapFactor ?? 3,
     sectionTimes: b.sectionTimes ?? {},
+    splitBy: b.splitBy ?? 'auto',
     createdAt: b.createdAt ?? Date.now(),
     updatedAt: b.updatedAt ?? Date.now(),
   };

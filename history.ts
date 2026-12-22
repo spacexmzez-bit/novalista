@@ -1,6 +1,5 @@
 import { db, storyDocId, uid, type Book, type LogEntry, type SnapKind, type Snapshot } from './db';
-import { docFromJSON } from './extensions';
-import { enclosing, getOutline, sectionLabel } from './outline';
+import { blockWords, enclosing, outlineOf, sectionLabel } from './outline';
 
 /** History keeps every editing session of the last KEEP_DAYS days that had edits. */
 export const KEEP_DAYS = 8;
@@ -41,7 +40,12 @@ function topBlocks(doc: unknown): J[] {
   return d && Array.isArray(d.content) ? d.content : [];
 }
 
-const blockHash = (json: J) => cyrb53(JSON.stringify(json)) + '.' + JSON.stringify(json).length.toString(36);
+const hashCache = new WeakMap<J, string>(); // unchanged paragraphs keep their object, so they are hashed once
+const blockHash = (json: J) => {
+  let h = hashCache.get(json);
+  if (!h) { const s = JSON.stringify(json); h = cyrb53(s) + '.' + s.length.toString(36); hashCache.set(json, h); }
+  return h;
+};
 
 function freq(texts: string[]) {
   const m = new Map<string, number>();
@@ -81,21 +85,16 @@ export async function recordSnapshot(book: Book, docJSON: unknown, kind: SnapKin
 
   // which parts / chapters changed
   const sections = new Set<string>();
-  const pm = docFromJSON(docJSON);
-  if (pm && addedIdx.length && kind !== 'baseline') {
-    const outline = getOutline(pm, book);
-    const want = new Set(addedIdx);
-    let i = 0;
-    pm.forEach((_n, pos) => {
-      if (want.has(i)) {
-        const e = enclosing(outline, pos);
-        const s = e.chapter ?? e.part ?? e.scene;
-        sections.add(s ? sectionLabel(s) : 'Before first heading');
-      }
-      i++;
-    });
+  if (addedIdx.length && kind !== 'baseline') {
+    const outline = outlineOf(blocks, book);
+    for (const i of addedIdx) {
+      const e = enclosing(outline, i);
+      const s = e.chapter ?? e.part ?? e.scene;
+      sections.add(s ? sectionLabel(s) : 'Before first heading');
+      if (sections.size > 12) break;
+    }
   }
-  const words = blocks.reduce((s, b) => s + wordsIn(textOf(b)).length, 0);
+  const words = blocks.reduce((s, b) => s + blockWords(b), 0);
 
   const now = Date.now();
   const snap: Snapshot = { id: uid(), bookId: book.id, at: now, day: dayOf(now), hashes, words };
@@ -104,11 +103,11 @@ export async function recordSnapshot(book: Book, docJSON: unknown, kind: SnapKin
     sections: [...sections].slice(0, 12), note, sessions: 1, collapsed: false, snapshotId: snap.id,
   };
   await db.transaction('rw', db.blocks, db.snapshots, db.log, async () => {
-    const ids = hashes.map((h) => `${book.id}:${h}`);
+    // blocks of the previous version are already stored, so only the changed ones are looked up
+    const fresh = new Map(addedIdx.map((i) => [`${book.id}:${hashes[i]}`, i]));
+    const ids = [...fresh.keys()];
     const existing = await db.blocks.bulkGet(ids);
-    const toAdd = ids.flatMap((id, i) => (existing[i] ? [] : [{ id, bookId: book.id, json: blocks[i], text: textOf(blocks[i]) }]));
-    const seen = new Set<string>();
-    await db.blocks.bulkPut(toAdd.filter((b) => (seen.has(b.id) ? false : (seen.add(b.id), true))));
+    await db.blocks.bulkPut(ids.flatMap((id, k) => { const b = blocks[fresh.get(id)!]; return existing[k] ? [] : [{ id, bookId: book.id, json: b, text: textOf(b) }]; }));
     await db.snapshots.add(snap);
     await db.log.add(entry);
   });
@@ -118,6 +117,9 @@ export async function recordSnapshot(book: Book, docJSON: unknown, kind: SnapKin
 
 /** Keeps snapshots of the last KEEP_DAYS days that had edits, removes unused blocks, collapses old log lines per day. */
 export async function prune(bookId: string) {
+  // nothing to drop while there are at most KEEP_DAYS days with versions (the log is much smaller to read than the versions)
+  const live = await db.log.where('bookId').equals(bookId).filter((e) => !!e.snapshotId && !e.collapsed).toArray();
+  if (new Set(live.map((e) => e.day)).size <= KEEP_DAYS) return;
   const snaps = await db.snapshots.where('bookId').equals(bookId).toArray();
   const days = [...new Set(snaps.map((s) => s.day))].sort().reverse();
   const keep = new Set(days.slice(0, KEEP_DAYS));

@@ -1,3 +1,4 @@
+import { Select } from './Select';
 import { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { createBook, db, DEFAULT_CATEGORY, LANGUAGES } from './db';
@@ -142,15 +143,10 @@ function CreateModal({ onClose, onCreated, defaultCategory }: { onClose: () => v
       <Field label="Title"><input dir="auto" autoFocus value={title} onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && create()} /></Field>
       <Field label="Category"><CategoryInput value={category} onChange={setCategory} options={categories} /></Field>
       <Field label="Story language" hint="You can change this later in Settings.">
-        <select value={lang} onChange={(e) => setLang(e.target.value)}>
-          {LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}
-        </select>
+        <Select label="Story language" value={lang} onChange={setLang} options={LANGUAGES.map((l) => ({ value: l.code, label: l.name }))} />
       </Field>
       <Field label="Calendar" hint={cal === 'custom' ? 'Define month names and lengths in Settings after creating.' : undefined}>
-        <select value={cal} onChange={(e) => setCal(e.target.value as 'gregorian' | 'custom')}>
-          <option value="gregorian">Gregorian</option>
-          <option value="custom">Custom (fictional)</option>
-        </select>
+        <Select label="Calendar" value={cal} onChange={(v) => setCal(v as 'gregorian' | 'custom')} options={[{ value: 'gregorian', label: 'Gregorian' }, { value: 'custom', label: 'Custom (fictional)' }]} />
       </Field>
     </Modal>
   );
